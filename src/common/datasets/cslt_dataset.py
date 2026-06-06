@@ -5,6 +5,10 @@ import numpy as np
 import torch
 import torch.utils.data as data_utl
 
+import collections
+from concurrent.futures import ThreadPoolExecutor
+import threading
+
 def _find_project_root():
     """自动查找项目根目录"""
     current = Path(__file__).resolve()
@@ -26,6 +30,8 @@ class CSLTDataset(data_utl.Dataset):
                  global_index_path="data/csl_daily/vocabularies/global_index.json", 
                  subset="train", 
                  in_channels=3,
+                 cache_limit=2048,
+                 num_prefetch_threads=4,
                  **kwargs):
         super().__init__()
         
@@ -46,17 +52,48 @@ class CSLTDataset(data_utl.Dataset):
         self.subset = subset
         self.in_channels = in_channels
         
+        # 高效缓存与后台预加载配置 (懒加载以确保 pickle 安全，适配 Windows 上的 PyTorch DataLoader 多进程环境)
+        self.cache = {}
+        self.cache_limit = cache_limit
+        self.cache_keys = collections.deque()
+        self.cache_lock = None
+        self.executor = None
+        self.num_prefetch_threads = num_prefetch_threads
+
+    def _init_threading(self):
+        """懒加载初始化线程锁和预读取线程池，防范多进程 pickling 崩溃"""
+        if self.cache_lock is None:
+            self.cache_lock = threading.Lock()
+        if self.executor is None:
+            self.executor = ThreadPoolExecutor(max_workers=self.num_prefetch_threads)
+
+    def __getstate__(self):
+        """定义 pickling 时序列化的状态，排除不可序列化的锁和线程池对象"""
+        state = self.__dict__.copy()
+        state['cache_lock'] = None
+        state['executor'] = None
+        return state
+
+    def __setstate__(self, state):
+        """定义反序列化时的状态还原"""
+        self.__dict__.update(state)
+        self.cache_lock = None
+        self.executor = None
+
+        
     def __len__(self):
         return len(self.sample_ids)
         
     def _load_npy(self, path):
-        """加载 numpy 特征文件"""
+        """加载 numpy 特征文件，开启 mmap_mode='r' 以降低内存拷贝并加速 I/O"""
         abs_path = PROJECT_ROOT / path if not os.path.isabs(path) else Path(path)
         if not abs_path.exists():
             raise FileNotFoundError(f"未找到特征数据文件: {abs_path}")
-        return np.load(abs_path, allow_pickle=True).astype(np.float32)
+        # 对于多流数据和 logits，使用 mmap_mode='r' 零拷贝内存映射方式加载
+        return np.load(abs_path, mmap_mode='r', allow_pickle=True).astype(np.float32)
         
-    def __getitem__(self, idx):
+    def _load_sample(self, idx):
+        """实际执行单个样本的磁盘载入与转换"""
         vid_id = self.sample_ids[idx]
         meta = self.global_index[vid_id]
         
@@ -65,9 +102,10 @@ class CSLTDataset(data_utl.Dataset):
         skeleton_data = self._load_npy(skeleton_path) # [T, 42, 9]
         
         # 分离多流数据并转置为 [C, T, V] = [3, T, 42]
-        joints = skeleton_data[:, :, 0:3].transpose(2, 0, 1) # [3, T, 42]
-        bones = skeleton_data[:, :, 3:6].transpose(2, 0, 1)  # [3, T, 42]
-        motion = skeleton_data[:, :, 6:9].transpose(2, 0, 1) # [3, T, 42]
+        # 注意：使用 np.array 进行内存复制，确保 mmap 数据从底层完全拷贝至内存，不再依赖文件句柄
+        joints = np.array(skeleton_data[:, :, 0:3].transpose(2, 0, 1)) # [3, T, 42]
+        bones = np.array(skeleton_data[:, :, 3:6].transpose(2, 0, 1))  # [3, T, 42]
+        motion = np.array(skeleton_data[:, :, 6:9].transpose(2, 0, 1)) # [3, T, 42]
         
         # 如果只要 2D 坐标（例如只提取 x 和 y，剔除 z），做截断
         if self.in_channels == 2:
@@ -76,8 +114,8 @@ class CSLTDataset(data_utl.Dataset):
             motion = motion[:2]
             
         # 2. 加载强教师特征与 logits 监督信号
-        teacher_feat = self._load_npy(meta['teacher_feat']) # [T_t, 1024]
-        teacher_logits = self._load_npy(meta['teacher_logits']) # [T_t, 2001]
+        teacher_feat = np.array(self._load_npy(meta['teacher_feat'])) # [T_t, 1024]
+        teacher_logits = np.array(self._load_npy(meta['teacher_logits'])) # [T_t, 2001]
         
         # 3. 获取词与字符 IDs 标注
         gloss_ids = meta['gloss_ids']
@@ -95,6 +133,57 @@ class CSLTDataset(data_utl.Dataset):
             "sentence_ids_word": torch.tensor(sentence_ids_word, dtype=torch.long),
             "sentence_ids_char": torch.tensor(sentence_ids_char, dtype=torch.long),
         }
+        
+    def _preload_and_cache(self, idx):
+        """后台线程异步预加载并加入 LRU 缓存"""
+        self._init_threading()
+        vid_id = self.sample_ids[idx]
+        with self.cache_lock:
+            if vid_id in self.cache:
+                return
+                
+        try:
+            sample_data = self._load_sample(idx)
+            with self.cache_lock:
+                if vid_id not in self.cache:
+                    self.cache[vid_id] = sample_data
+                    self.cache_keys.append(vid_id)
+                    
+                    # 缓存超限，按照 LRU 机制进行释放
+                    while len(self.cache) > self.cache_limit:
+                        old_key = self.cache_keys.popleft()
+                        self.cache.pop(old_key, None)
+        except Exception:
+            # 捕获预加载异常，防止其打断主训练进程
+            pass
+
+    def __getitem__(self, idx):
+        self._init_threading()
+        vid_id = self.sample_ids[idx]
+        
+        # 1. 启动未来样本（例如后 8 个样本）的异步预加载
+        for offset in range(1, 9):
+            next_idx = (idx + offset) % len(self.sample_ids)
+            next_vid = self.sample_ids[next_idx]
+
+            
+            # 快速无锁检查
+            if next_vid not in self.cache:
+                self.executor.submit(self._preload_and_cache, next_idx)
+                
+        # 2. 读取当前样本（优先从缓存读取）
+        with self.cache_lock:
+            if vid_id in self.cache:
+                return self.cache[vid_id]
+                
+        # 3. 若缓存未命中，执行同步磁盘载入并顺便写入缓存
+        sample_data = self._load_sample(idx)
+        with self.cache_lock:
+            if vid_id not in self.cache:
+                self.cache[vid_id] = sample_data
+                self.cache_keys.append(vid_id)
+        return sample_data
+
 
 def cslt_collate_fn(batch):
     """

@@ -15,13 +15,8 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import warnings
 warnings.filterwarnings("ignore", category=FutureWarning)
-
-if sys.platform == "win32":
-    import io
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', line_buffering=True)
-    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', line_buffering=True)
-
 import torch
+
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
@@ -33,30 +28,8 @@ from src.student_model.architecture.cslt_model import CSLTModel
 from src.student_model.train_cslt import prepare_input
 
 
-def calculate_edit_distance(reference, hypothesis):
-    """
-    计算两个序列之间的 Levenshtein 距离（编辑距离）。
-    """
-    ref_len = len(reference)
-    hyp_len = len(hypothesis)
-    
-    dp = [[0] * (hyp_len + 1) for _ in range(ref_len + 1)]
-    for i in range(ref_len + 1):
-        dp[i][0] = i
-    for j in range(hyp_len + 1):
-        dp[0][j] = j
-        
-    for i in range(1, ref_len + 1):
-        for j in range(1, hyp_len + 1):
-            if reference[i - 1] == hypothesis[j - 1]:
-                dp[i][j] = dp[i - 1][j - 1]
-            else:
-                substitution = dp[i - 1][j - 1] + 1
-                deletion = dp[i - 1][j] + 1
-                insertion = dp[i][j - 1] + 1
-                dp[i][j] = min(substitution, deletion, insertion)
-                
-    return dp[ref_len][hyp_len]
+import json
+from src.student_model.evaluation import cslt_metrics
 
 
 def ctc_greedy_decode(ctc_logits, input_lengths, blank_id=2004):
@@ -88,11 +61,20 @@ def ctc_greedy_decode(ctc_logits, input_lengths, blank_id=2004):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="CSLT Model Evaluation Script (WER)")
+    # Windows 编码修复，防止在 GBK 控制台打印 UTF-8 时报错，并开启行缓冲确保实时输出
+    if sys.platform == "win32":
+        import io
+        sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', line_buffering=True)
+        sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', line_buffering=True)
+
+    parser = argparse.ArgumentParser(description="CSLT Model Evaluation Script (WER, BLEU, ROUGE)")
+
     
     # 路径与控制参数
     parser.add_argument('--global_index_path', type=str, default='data/csl_daily/vocabularies/global_index.json',
                         help='Data global index path')
+    parser.add_argument('--gloss_vocab_path', type=str, default='data/csl_daily/vocabularies/gloss_vocab.json',
+                        help='Gloss vocabulary JSON path')
     parser.add_argument('--work_dir', type=str, default='work_dir/CSL',
                         help='Directory where the best model and logs are saved')
     parser.add_argument('--subset', type=str, default='dev', choices=['train', 'dev', 'test'],
@@ -108,7 +90,14 @@ def main():
     
     args = parser.parse_args()
     
-    # 1. 实例化评估集
+    # 1. 载入 Gloss 词表用于将 IDs 还原为文本列表（以便计算 BLEU-4 与 ROUGE-L）
+    if not os.path.exists(args.gloss_vocab_path):
+        raise FileNotFoundError(f"未找到 Gloss 词表文件: {args.gloss_vocab_path}")
+    with open(args.gloss_vocab_path, "r", encoding="utf-8") as f:
+        gloss_vocab = json.load(f)["vocab"]
+    id_to_gloss = {v: k for k, v in gloss_vocab.items()}
+    
+    # 2. 实例化评估集
     dataset = CSLTDataset(
         global_index_path=args.global_index_path,
         subset=args.subset,
@@ -125,7 +114,7 @@ def main():
         pin_memory=True
     )
     
-    # 2. 构建模型
+    # 3. 构建模型
     print("正在构建 CSLTModel 与 MultiStreamSTGCN encoder...")
     graph_args = {'layout': 'openpose', 'strategy': 'spatial'}
     encoder = MultiStreamSTGCN(
@@ -154,16 +143,19 @@ def main():
         model.load_state_dict(state_dict, strict=True)
         print(f"成功加载最优权重: {best_path}")
     
-    # 3. 设置设备
+    # 4. 设置设备
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"使用设备: {device}")
     model.to(device)
     model.eval()
     
-    total_distance = 0
-    total_words = 0
+    all_references_ids = []
+    all_hypotheses_ids = []
     
-    # 4. 开始评估循环
+    all_references_words = []
+    all_hypotheses_words = []
+    
+    # 5. 开始评估循环
     print(f"开始遍历 '{args.subset}' 进行测试计算...")
     with torch.no_grad():
         for batch in tqdm(dataloader, desc="Evaluating"):
@@ -179,7 +171,7 @@ def main():
             # blank_id 为词表大小 2004
             decoded_preds = ctc_greedy_decode(ctc_logits, input_lengths, blank_id=2004)
             
-            # 对比并累加编辑距离
+            # 整理数据并转化格式
             for idx in range(len(decoded_preds)):
                 pred_seq = decoded_preds[idx]
                 
@@ -187,43 +179,48 @@ def main():
                 true_len = gloss_lengths[idx].item()
                 true_seq = gloss_ids[idx, :true_len].tolist()
                 
-                # 计算编辑距离
-                distance = calculate_edit_distance(true_seq, pred_seq)
+                # 将 IDs 转化为汉字 Gloss 词序列，用于 BLEU / ROUGE 计算
+                pred_words = [id_to_gloss.get(val, "<UNK>") for val in pred_seq]
+                true_words = [id_to_gloss.get(val, "<UNK>") for val in true_seq]
                 
-                total_distance += distance
-                total_words += true_len
+                all_references_ids.append(true_seq)
+                all_hypotheses_ids.append(pred_seq)
                 
-    # 5. 计算并打印总错误率
-    if total_words == 0:
-        print("错误：评估集总词数为 0！")
-        return
-        
-    wer = (total_distance / total_words) * 100
+                all_references_words.append(true_words)
+                all_hypotheses_words.append(pred_words)
+                
+    # 6. 计算科学指标
+    wer = cslt_metrics.calculate_wer(all_references_ids, all_hypotheses_ids)
+    bleu_4 = cslt_metrics.calculate_corpus_bleu(all_references_words, all_hypotheses_words)
+    rouge_l = cslt_metrics.calculate_corpus_rouge_l(all_references_words, all_hypotheses_words)
     
     print("=" * 60)
     print(f"评估完成！评估子集: {args.subset}")
-    print(f"总编辑距离 (S + I + D): {total_distance}")
-    print(f"总参考词数 (N): {total_words}")
+    print(f"总参考句子数 (N): {len(all_references_ids)}")
     print(f"模型错词率 (WER): {wer:.4f} %")
+    print(f"语料库 BLEU-4 得分: {bleu_4:.4f}")
+    print(f"语料库 ROUGE-L 平均分: {rouge_l:.4f} %")
     print("=" * 60)
     
-    # 将测试结果追加写入工作目录下的 train.log
+    # 7. 将测试结果追加写入工作目录下的 train.log
     log_path = Path(args.work_dir) / "train.log"
     if log_path.parent.exists():
         with open(log_path, "a", encoding="utf-8") as f:
             f.write("\n" + "=" * 50 + "\n")
-            f.write(f"模型评估报告 (自动测试)\n")
+            f.write(f"连续手语评估报告 (WER / BLEU-4 / ROUGE-L)\n")
+            f.write(f"评估时间: 2026-06-06\n")
             f.write(f"评估子集: {args.subset}\n")
             if args.random_init:
                 f.write(f"权重模式: 随机初始化 (无训练)\n")
             else:
                 f.write(f"最优权重路径: {best_path}\n")
-            f.write(f"总编辑距离 (S + I + D): {total_distance}\n")
-            f.write(f"总参考词数 (N): {total_words}\n")
+            f.write(f"总参考句子数 (N): {len(all_references_ids)}\n")
             f.write(f"错词率 (WER): {wer:.4f} %\n")
+            f.write(f"语料库 BLEU-4: {bleu_4:.4f}\n")
+            f.write(f"语料库 ROUGE-L F1: {rouge_l:.4f} %\n")
             f.write("=" * 50 + "\n")
-        print(f"已将评估报告追加写入至: {log_path}")
-
-
+        print(f"已将多维度评估报告追加写入至: {log_path}")
+ 
+ 
 if __name__ == '__main__':
     main()

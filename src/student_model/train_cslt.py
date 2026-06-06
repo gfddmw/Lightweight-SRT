@@ -16,13 +16,8 @@ if str(PROJECT_ROOT) not in sys.path:
 import warnings
 warnings.filterwarnings("ignore", category=FutureWarning)
 
-# Windows 编码修复，防止在 GBK 控制台打印 UTF-8 时报错，并开启行缓冲确保实时输出
-if sys.platform == "win32":
-    import io
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', line_buffering=True)
-    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', line_buffering=True)
-
 import torch
+
 import torch.nn as nn
 import torch.nn.functional as F
 import torch.optim as optim
@@ -131,7 +126,15 @@ def prepare_input(batch, device):
 
 
 def main():
+    # Windows 编码修复，防止在 GBK 控制台打印 UTF-8 时报错，并开启行缓冲确保实时输出
+    if sys.platform == "win32":
+        import io
+        sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', line_buffering=True)
+        sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', line_buffering=True)
+
     parser = argparse.ArgumentParser(description="CSLT Temporal fine-tuning script with CTC Loss")
+
+
     
     # 数据相关参数
     parser.add_argument('--global_index_path', type=str, default='data/csl_daily/vocabularies/global_index.json',
@@ -144,6 +147,8 @@ def main():
                         help='Learning rate (default: 1e-4)')
     parser.add_argument('--epochs', type=int, default=10,
                         help='Number of training epochs (default: 10)')
+    parser.add_argument('--accumulation_steps', type=int, default=8,
+                        help='Number of batches to accumulate gradients before optimizer step (default: 8)')
     parser.add_argument('--debug_overfit', action='store_true', default=False,
                         help='Debug overfitting mode: use 20 samples to train on a single batch for 50 epochs')
     parser.add_argument('--work_dir', type=str, default='work_dir/CSL',
@@ -280,6 +285,10 @@ def main():
                 loss = loss_dict['total']
 
             scaler.scale(loss).backward()
+            # 梯度裁剪
+            scaler.unscale_(optimizer)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+
             scaler.step(optimizer)
             scaler.update()
 
@@ -297,10 +306,9 @@ def main():
             epoch_losses = []
             epoch_ctc_losses = []
             epoch_kd_losses = []
+            optimizer.zero_grad()
 
             for batch_idx, batch in enumerate(dataloader):
-                optimizer.zero_grad()
-
                 joints, bones, motion, input_lengths, gloss_ids, gloss_lengths, teacher_logits, teacher_lengths = \
                     prepare_input(batch, device)
 
@@ -324,14 +332,24 @@ def main():
                     )
                     loss = loss_dict['total']
 
-                scaler.scale(loss).backward()
-                scaler.step(optimizer)
-                scaler.update()
+                scaled_loss = loss / args.accumulation_steps
+                scaler.scale(scaled_loss).backward()
 
                 epoch_losses.append(loss.item())
                 epoch_ctc_losses.append(loss_dict['ctc'].item())
                 kd_val = loss_dict.get('kd', torch.tensor(0.0)).item()
                 epoch_kd_losses.append(kd_val)
+
+                should_step = (
+                    (batch_idx + 1) % args.accumulation_steps == 0
+                    or (batch_idx + 1) == len(dataloader)
+                )
+                if should_step:
+                    scaler.unscale_(optimizer)
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                    scaler.step(optimizer)
+                    scaler.update()
+                    optimizer.zero_grad()
 
                 if (batch_idx + 1) % 10 == 0 or (batch_idx + 1) == len(dataloader):
                     print(f"Epoch [{epoch+1:02d}/{args.epochs:02d}] "
