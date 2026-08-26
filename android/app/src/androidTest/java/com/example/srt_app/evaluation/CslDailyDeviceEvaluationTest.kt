@@ -1,0 +1,339 @@
+package com.example.srt_app.evaluation
+
+import android.content.Context
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.srt_app.ml.LightweightTranslator
+import com.example.srt_app.ml.evaluation.HolisticFeatureFile
+import com.example.srt_app.ml.evaluation.VideoSequenceMode
+import com.google.gson.Gson
+import com.google.gson.GsonBuilder
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import java.io.FileInputStream
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class CslDailyDeviceEvaluationTest {
+    @Test
+    fun evaluateConfiguredBatch() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val arguments = InstrumentationRegistry.getArguments()
+        val manifestFile = privateFile(
+            context,
+            arguments.getString(ARG_MANIFEST_PATH)
+                ?: error("missing instrumentation argument: $ARG_MANIFEST_PATH"),
+        )
+        val outputFile = privateFile(
+            context,
+            arguments.getString(ARG_OUTPUT_PATH)
+                ?: error("missing instrumentation argument: $ARG_OUTPUT_PATH"),
+        )
+        val manifest = Gson().fromJson(
+            manifestFile.readText(Charsets.UTF_8),
+            EvaluationManifest::class.java,
+        )
+        require(manifest.schemaVersion == SCHEMA_VERSION) {
+            "unsupported evaluation manifest schema: ${manifest.schemaVersion}"
+        }
+        require(manifest.mode == MODE_FEATURES || manifest.mode == MODE_VIDEO) {
+            "unsupported evaluation mode: ${manifest.mode}"
+        }
+        require(manifest.samples.isNotEmpty()) { "evaluation manifest is empty" }
+        require(manifest.targetFps in MIN_VIDEO_TARGET_FPS..MAX_VIDEO_TARGET_FPS) {
+            "video target FPS must be between $MIN_VIDEO_TARGET_FPS and $MAX_VIDEO_TARGET_FPS"
+        }
+        val videoSequenceMode = VideoSequenceMode.fromManifest(manifest.videoSequenceMode)
+        reportProgress(
+            "batch_start mode=${manifest.mode} samples=${manifest.samples.size} " +
+                "target_fps=${manifest.targetFps} " +
+                "sequence_mode=${videoSequenceMode.manifestName}",
+        )
+        reportProgress("evaluation_keep_alive event=start")
+        EvaluationKeepAliveActivity.prepareForLaunch()
+        reportProgress("evaluation_keep_alive event=host_start_required")
+        val keepAliveDeadline = SystemClock.elapsedRealtime() + KEEP_ALIVE_START_TIMEOUT_MS
+        while (!EvaluationKeepAliveActivity.isResumed &&
+            SystemClock.elapsedRealtime() < keepAliveDeadline
+        ) {
+            SystemClock.sleep(KEEP_ALIVE_POLL_INTERVAL_MS)
+        }
+        require(EvaluationKeepAliveActivity.isResumed) {
+            "evaluation keep-alive Activity did not reach the resumed state within " +
+                "${KEEP_ALIVE_START_TIMEOUT_MS}ms"
+        }
+        reportProgress("evaluation_keep_alive event=complete")
+
+        val translator = LightweightTranslator(context) { message -> reportProgress(message) }
+        val records = mutableListOf<DeviceEvaluationRecord>()
+        val videoPipeline = if (manifest.mode == MODE_VIDEO) {
+            CslDailyVideoPipeline(
+                context,
+                targetFps = manifest.targetFps,
+                sequenceMode = videoSequenceMode,
+                reportProgress = { reportProgress(it) },
+            )
+        } else {
+            null
+        }
+        try {
+            reportProgress("model_initializing")
+            require(translator.initialize()) {
+                translator.initializationFailure() ?: "model initialization failed"
+            }
+            reportProgress("model_initialization_returned")
+            for ((sampleIndex, sample) in manifest.samples.withIndex()) {
+                reportProgress(
+                    "sample_start ${sampleIndex + 1}/${manifest.samples.size} " +
+                        "id=${sample.sampleId}",
+                )
+                val record = runCatching {
+                    evaluateSample(
+                        sample = sample,
+                        mode = manifest.mode,
+                        batchRoot = manifestFile.parentFile
+                            ?: error("manifest has no parent directory"),
+                        translator = translator,
+                        videoPipeline = videoPipeline,
+                    )
+                }.getOrElse { error ->
+                    DeviceEvaluationRecord(
+                        sampleId = sample.sampleId,
+                        reference = sample.reference,
+                        prediction = "",
+                        error = error.message ?: error.javaClass.simpleName,
+                    )
+                }
+                records += record
+                writeResults(outputFile, manifest.mode, records)
+                if (record.error == null) {
+                    reportProgress(
+                        "sample_done ${sampleIndex + 1}/${manifest.samples.size} " +
+                            "id=${sample.sampleId} latency_ms=${record.latencyMs} " +
+                            "prediction=${record.prediction.take(PROGRESS_TEXT_LIMIT)}",
+                    )
+                } else {
+                    reportProgress(
+                        "sample_error ${sampleIndex + 1}/${manifest.samples.size} " +
+                            "id=${sample.sampleId} error=${record.error}",
+                    )
+                }
+            }
+            reportProgress("batch_complete records=${records.size}")
+        } finally {
+            videoPipeline?.close()
+            translator.close()
+            instrumentation.runOnMainSync { EvaluationKeepAliveActivity.finishCurrent() }
+        }
+    }
+
+    private fun reportProgress(message: String) {
+        Log.i(PROGRESS_TAG, message)
+        val status = Bundle().apply {
+            putString("stream", "[$PROGRESS_TAG] $message\n")
+        }
+        InstrumentationRegistry.getInstrumentation().sendStatus(
+            PROGRESS_STATUS_CODE,
+            status,
+        )
+    }
+
+    private fun evaluateSample(
+        sample: EvaluationManifestSample,
+        mode: String,
+        batchRoot: File,
+        translator: LightweightTranslator,
+        videoPipeline: CslDailyVideoPipeline?,
+    ): DeviceEvaluationRecord {
+        val input = resolveBatchInput(batchRoot, sample.input)
+        val totalStartedAt = SystemClock.elapsedRealtime()
+        var preprocessingMs = 0L
+        var decodedFrames: Int? = null
+        var sampledFrames: Int? = null
+        var handDetectedFrames: Int? = null
+        var droppedShortSegments: Int? = null
+        var videoDecodeMs: Long? = null
+        var handLandmarkerMs: Long? = null
+        var poseLandmarkerMs: Long? = null
+        var faceLandmarkerMs: Long? = null
+        var resamplingMs: Long? = null
+        var endpointDetectionMs: Long? = null
+        val modelInputs = when (mode) {
+            MODE_FEATURES -> listOf(
+                FileInputStream(input).use { HolisticFeatureFile.read(it).channelFirstValues },
+            )
+            MODE_VIDEO -> {
+                val pipelineResult = requireNotNull(videoPipeline).process(input)
+                preprocessingMs = pipelineResult.preprocessingMs
+                decodedFrames = pipelineResult.decodedFrames
+                sampledFrames = pipelineResult.sampledFrames
+                handDetectedFrames = pipelineResult.handDetectedFrames
+                droppedShortSegments = pipelineResult.droppedShortSegments
+                videoDecodeMs = pipelineResult.videoDecodeMs
+                handLandmarkerMs = pipelineResult.handLandmarkerMs
+                poseLandmarkerMs = pipelineResult.poseLandmarkerMs
+                faceLandmarkerMs = pipelineResult.faceLandmarkerMs
+                resamplingMs = pipelineResult.resamplingMs
+                endpointDetectionMs = pipelineResult.endpointDetectionMs
+                pipelineResult.modelInputs
+            }
+            else -> error("unsupported mode: $mode")
+        }
+        require(modelInputs.isNotEmpty()) {
+            "no valid sequence reached the model; check hand detection and minimum frame count"
+        }
+
+        val inferenceStartedAt = SystemClock.elapsedRealtime()
+        val translations = modelInputs.map { modelInput ->
+            runBlocking { translator.translate(modelInput) }
+        }
+        val inferenceMs = SystemClock.elapsedRealtime() - inferenceStartedAt
+        return DeviceEvaluationRecord(
+            sampleId = sample.sampleId,
+            reference = sample.reference,
+            prediction = translations.map { it.text.trim() }
+                .filter(String::isNotEmpty)
+                .joinToString(" "),
+            tokenIds = translations.flatMap { it.tokenIds },
+            confidence = translations.map { it.confidence }.average().toFloat(),
+            latencyMs = SystemClock.elapsedRealtime() - totalStartedAt,
+            preprocessingMs = preprocessingMs,
+            inferenceMs = inferenceMs,
+            segmentCount = modelInputs.size,
+            decodedFrames = decodedFrames,
+            sampledFrames = sampledFrames,
+            handDetectedFrames = handDetectedFrames,
+            droppedShortSegments = droppedShortSegments,
+            videoDecodeMs = videoDecodeMs,
+            handLandmarkerMs = handLandmarkerMs,
+            poseLandmarkerMs = poseLandmarkerMs,
+            faceLandmarkerMs = faceLandmarkerMs,
+            resamplingMs = resamplingMs,
+            endpointDetectionMs = endpointDetectionMs,
+        )
+    }
+
+    private fun resolveBatchInput(batchRoot: File, relativePath: String): File {
+        require(!File(relativePath).isAbsolute) { "sample input must be relative" }
+        val root = batchRoot.canonicalFile
+        val input = File(root, relativePath).canonicalFile
+        require(input.path.startsWith(root.path + File.separator)) {
+            "sample input escapes the batch directory: $relativePath"
+        }
+        require(input.isFile) { "sample input does not exist: $relativePath" }
+        return input
+    }
+
+    private fun privateFile(context: Context, path: String): File {
+        val root = context.filesDir.canonicalFile
+        val file = File(path).canonicalFile
+        require(file.path.startsWith(root.path + File.separator)) {
+            "evaluation path must stay under ${root.path}"
+        }
+        return file
+    }
+
+    private fun writeResults(
+        outputFile: File,
+        mode: String,
+        records: List<DeviceEvaluationRecord>,
+    ) {
+        outputFile.parentFile?.mkdirs()
+        val temporary = File(outputFile.parentFile, outputFile.name + ".tmp")
+        temporary.writeText(
+            GSON.toJson(DeviceEvaluationBatchResult(SCHEMA_VERSION, mode, records)) + "\n",
+            Charsets.UTF_8,
+        )
+        if (outputFile.exists()) require(outputFile.delete()) {
+            "unable to replace result file: $outputFile"
+        }
+        require(temporary.renameTo(outputFile)) { "unable to publish result file: $outputFile" }
+    }
+
+    private data class EvaluationManifest(
+        @com.google.gson.annotations.SerializedName("schema_version")
+        val schemaVersion: Int = 0,
+        val mode: String = "",
+        @com.google.gson.annotations.SerializedName("target_fps")
+        val targetFps: Double = DEFAULT_VIDEO_TARGET_FPS,
+        @com.google.gson.annotations.SerializedName("video_sequence_mode")
+        val videoSequenceMode: String = DEFAULT_VIDEO_SEQUENCE_MODE,
+        val samples: List<EvaluationManifestSample> = emptyList(),
+    )
+
+    private data class EvaluationManifestSample(
+        @com.google.gson.annotations.SerializedName("sample_id")
+        val sampleId: String = "",
+        val reference: String = "",
+        val input: String = "",
+    )
+
+    private data class DeviceEvaluationBatchResult(
+        @com.google.gson.annotations.SerializedName("schema_version")
+        val schemaVersion: Int,
+        val mode: String,
+        val records: List<DeviceEvaluationRecord>,
+    )
+
+    private data class DeviceEvaluationRecord(
+        @com.google.gson.annotations.SerializedName("sample_id")
+        val sampleId: String,
+        val reference: String,
+        val prediction: String,
+        @com.google.gson.annotations.SerializedName("token_ids")
+        val tokenIds: List<Int> = emptyList(),
+        val confidence: Float? = null,
+        @com.google.gson.annotations.SerializedName("latency_ms")
+        val latencyMs: Long? = null,
+        @com.google.gson.annotations.SerializedName("preprocessing_ms")
+        val preprocessingMs: Long? = null,
+        @com.google.gson.annotations.SerializedName("inference_ms")
+        val inferenceMs: Long? = null,
+        @com.google.gson.annotations.SerializedName("segment_count")
+        val segmentCount: Int? = null,
+        @com.google.gson.annotations.SerializedName("decoded_frames")
+        val decodedFrames: Int? = null,
+        @com.google.gson.annotations.SerializedName("sampled_frames")
+        val sampledFrames: Int? = null,
+        @com.google.gson.annotations.SerializedName("hand_detected_frames")
+        val handDetectedFrames: Int? = null,
+        @com.google.gson.annotations.SerializedName("dropped_short_segments")
+        val droppedShortSegments: Int? = null,
+        @com.google.gson.annotations.SerializedName("video_decode_ms")
+        val videoDecodeMs: Long? = null,
+        @com.google.gson.annotations.SerializedName("hand_landmarker_ms")
+        val handLandmarkerMs: Long? = null,
+        @com.google.gson.annotations.SerializedName("pose_landmarker_ms")
+        val poseLandmarkerMs: Long? = null,
+        @com.google.gson.annotations.SerializedName("face_landmarker_ms")
+        val faceLandmarkerMs: Long? = null,
+        @com.google.gson.annotations.SerializedName("resampling_ms")
+        val resamplingMs: Long? = null,
+        @com.google.gson.annotations.SerializedName("endpoint_detection_ms")
+        val endpointDetectionMs: Long? = null,
+        val error: String? = null,
+    )
+
+    private companion object {
+        const val SCHEMA_VERSION = 1
+        const val MODE_FEATURES = "features"
+        const val MODE_VIDEO = "video"
+        const val ARG_MANIFEST_PATH = "manifestPath"
+        const val ARG_OUTPUT_PATH = "outputPath"
+        const val PROGRESS_TAG = "SRTEval"
+        const val PROGRESS_STATUS_CODE = 2
+        const val PROGRESS_TEXT_LIMIT = 80
+        const val MIN_VIDEO_TARGET_FPS = 10.0
+        const val MAX_VIDEO_TARGET_FPS = 15.0
+        const val DEFAULT_VIDEO_TARGET_FPS = 15.0
+        const val DEFAULT_VIDEO_SEQUENCE_MODE = "endpoint"
+        const val KEEP_ALIVE_START_TIMEOUT_MS = 20_000L
+        const val KEEP_ALIVE_POLL_INTERVAL_MS = 100L
+        val GSON: Gson = GsonBuilder().setPrettyPrinting().create()
+    }
+}
