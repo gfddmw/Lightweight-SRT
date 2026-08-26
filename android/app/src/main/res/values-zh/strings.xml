@@ -7,6 +7,10 @@
     <string name="live_translation">实时翻译</string>
     <string name="start_signing">开始手语识别...</string>
     <string name="profile">我的</string>
+    <string name="guest_user">访客</string>
+    <string name="account_synced">个人资料已在此设备同步</string>
+    <string name="guest_mode_hint">登录后可同步个人资料</string>
+    <string name="translation_summary">翻译概览</string>
     <string name="translator">翻译器</string>
     <string name="settings">设置</string>
     <string name="menu">菜单</string>
@@ -20,7 +24,14 @@
     <string name="send">发送</string>
     <string name="recognition_ready">已检测到手部</string>
     <string name="recognition_waiting">等待手部进入画面</string>
+    <string name="recognition_in_progress">正在识别手语</string>
+    <string name="recognition_complete">翻译已生成</string>
+    <string name="recognition_no_match">未识别到有效序列</string>
     <string name="camera_hint">实时相机识别</string>
+    <string name="hand_guide">请将双手保持在框内</string>
+    <string name="recognized_sign">识别结果</string>
+    <string name="result_placeholder">翻译结果将在这里显示</string>
+    <string name="no_translation_result">未识别到有效的连续手语，请移动双手后重试</string>
     <string name="reply_placeholder">输入快速回复...</string>
     <string name="send_reply">发送回复</string>
     <string name="capture_photo">拍摄照片</string>
@@ -134,13 +145,13 @@
     <string name="precision">准确率</string>
 
     <!-- Auth Screens -->
-    <string name="auth_system">身份验证系统</string>
+    <string name="auth_system">登录后可跨设备同步设置和翻译记录。</string>
     <string name="email_address">电子邮箱地址</string>
     <string name="password">密码</string>
     <string name="sign_in">登录</string>
-    <string name="new_to_luminary">还没有账号？</string>
+    <string name="new_to_luminary">还没有手语翻译账号？</string>
     <string name="create_account">立即创建</string>
-    <string name="join_luminary">加入 LUMINARY</string>
+    <string name="join_luminary">创建账号</string>
     <string name="start_journey">开启您的翻译之旅</string>
     <string name="username">用户名</string>
     <string name="already_have_account">已有账号？</string>
@@ -153,7 +164,7 @@
     <string name="enter_code">请输入验证码</string>
     <string name="send_code_first">请先获取验证码</string>
     <string name="fill_required_fields">请填写所有必填项</string>
-    <string name="create_secure_account">创建安全账户</string>
+    <string name="create_secure_account">保存个人偏好，并同步你的使用记录。</string>
     <string name="verification_sent">验证码已发送</string>
     <string name="register_success">账号创建成功</string>
     <string name="bio">个人简介</string>
@@ -161,4 +172,6 @@
     <string name="profile_updated">资料已更新！</string>
     <string name="profile_updated_avatar">资料与头像已更新！</string>
     <string name="upload_failed">上传失败: %s</string>
+    <string name="forgot_password">忘记密码？</string>
+    <string name="forgot_password_hint">密码重置说明已发送到你的邮箱。</string>
 </resources>

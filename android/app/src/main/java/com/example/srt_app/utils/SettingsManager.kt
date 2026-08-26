@@ -8,6 +8,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import com.example.srt_app.ml.DEPLOYED_OUTPUT_LANGUAGE
+import com.example.srt_app.ml.DEPLOYED_SIGN_LANGUAGE
+import com.example.srt_app.ml.deployedOutputLanguage
+import com.example.srt_app.ml.deployedSignLanguage
 import java.io.IOException
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
@@ -43,8 +47,12 @@ class SettingsManager(context: Context) {
         }.map { preferences ->
             LocalPreferences(
                 appLanguage = preferences[PreferencesKeys.APP_LANGUAGE] ?: "en",
-                signLanguageStandard = preferences[PreferencesKeys.SIGN_LANGUAGE_STANDARD] ?: "ASL",
-                outputLanguage = preferences[PreferencesKeys.OUTPUT_LANGUAGE] ?: "en",
+                signLanguageStandard = deployedSignLanguage(
+                    preferences[PreferencesKeys.SIGN_LANGUAGE_STANDARD],
+                ),
+                outputLanguage = deployedOutputLanguage(
+                    preferences[PreferencesKeys.OUTPUT_LANGUAGE],
+                ),
                 showSkeleton = preferences[PreferencesKeys.SHOW_SKELETON] ?: true,
                 confidenceThreshold = preferences[PreferencesKeys.CONFIDENCE_THRESHOLD] ?: 0.5f,
                 autoFocus = preferences[PreferencesKeys.AUTO_FOCUS] ?: true,
@@ -77,12 +85,12 @@ class SettingsManager(context: Context) {
         dataStore.edit { it[PreferencesKeys.APP_LANGUAGE] = language }
     }
 
-    suspend fun updateSignLanguageStandard(standard: String) {
-        dataStore.edit { it[PreferencesKeys.SIGN_LANGUAGE_STANDARD] = standard }
+    suspend fun updateSignLanguageStandard(@Suppress("UNUSED_PARAMETER") standard: String) {
+        dataStore.edit { it[PreferencesKeys.SIGN_LANGUAGE_STANDARD] = DEPLOYED_SIGN_LANGUAGE }
     }
 
-    suspend fun updateOutputLanguage(language: String) {
-        dataStore.edit { it[PreferencesKeys.OUTPUT_LANGUAGE] = language }
+    suspend fun updateOutputLanguage(@Suppress("UNUSED_PARAMETER") language: String) {
+        dataStore.edit { it[PreferencesKeys.OUTPUT_LANGUAGE] = DEPLOYED_OUTPUT_LANGUAGE }
     }
 
     suspend fun updateShowSkeleton(show: Boolean) {

@@ -1,84 +1,257 @@
+"""Export the best CSL-Daily holistic77 model for PyTorch Lite on Android.
+
+The exported module accepts only MediaPipe holistic joints in
+``[N, 3, T, 77, 1]`` order. Bone and motion streams are derived inside the
+TorchScript graph so the Android preprocessing contract stays small and exact.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
 import os
+from pathlib import Path
 import sys
+
+# The project-local embedded Python 3.10 exporter needs its own DLL directory
+# available before importing the CPU-only PyTorch 1.13 wheel on Windows.
+if os.name == "nt" and hasattr(os, "add_dll_directory"):
+    os.add_dll_directory(str(Path(sys.executable).resolve().parent))
+
 import torch
-import torch.nn as nn
+from torch import nn
+from torch.jit.mobile import _get_model_bytecode_version
 from torch.utils.mobile_optimizer import optimize_for_mobile
 
-# 将项目根目录添加到路径中，以便加载模型
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.append(PROJECT_ROOT)
 
-from src.student_model.architecture.st_gcn import Model
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
-def export():
-    # 1. 路径配置
-    weights_path = os.path.join(PROJECT_ROOT, "work_dir/recognition/wlasl2000/ST_GCN_KD/epoch70_model.pt")
-    save_path = os.path.join(PROJECT_ROOT, "android/app/src/main/assets/st_gcn_student.ptl")
+from scripts.deploy.csl_daily_contract import (  # noqa: E402
+    CONTRACT,
+    export_android_vocabulary,
+)
+from src.common.skeleton_layouts import HOLISTIC77_PARENT  # noqa: E402
+from src.student_model.architecture.cslt_model import CSLTModel  # noqa: E402
+from src.student_model.architecture.four_part_stgcn import (  # noqa: E402
+    FourPartMultiStreamSTGCN,
+    FourPartStreamSTGCN,
+)
 
-    if not os.path.exists(weights_path):
-        print(f"错误: 未找到权重文件 {weights_path}")
-        return
 
-    # 2. 初始化模型架构 (参数需与训练配置 train_kd.yaml 一致)
-    print("正在加载模型架构...")
-    model = Model(
-        in_channels=3,
-        num_class=2000,
-        dropout=0.5,
-        edge_importance_weighting=True,
-        graph_args={
-            'layout': 'openpose',  # 根据你训练时的配置
-            'strategy': 'spatial'
-        }
+DEFAULT_CHECKPOINT = CONTRACT.checkpoint_path
+DEFAULT_OUTPUT = CONTRACT.output_path
+
+
+def android_lite_exporter_compatibility_error(torch_version: str) -> str | None:
+    """Return an actionable error when the exporter cannot target Android Lite."""
+    if torch_version.startswith(CONTRACT.android_lite_runtime_version + "+") or (
+        torch_version == CONTRACT.android_lite_runtime_version
+    ):
+        return None
+    return (
+        "Android uses pytorch_android_lite "
+        f"{CONTRACT.android_lite_runtime_version}, but this exporter uses "
+        f"PyTorch {torch_version}. Re-export with PyTorch "
+        f"{CONTRACT.android_lite_runtime_version}.x so the Lite bytecode and "
+        "runtime are compatible."
     )
 
-    # 3. 加载权重
-    print(f"正在加载权重: {weights_path}")
-    state_dict = torch.load(weights_path, map_location='cpu')
 
-    # 如果是用 DataParallel 训练的，移除 'module.' 前缀
-    if 'module.' in list(state_dict.keys())[0]:
-        from collections import OrderedDict
-        new_state_dict = OrderedDict()
-        for k, v in state_dict.items():
-            new_state_dict[k.replace('module.', '')] = v
-        state_dict = new_state_dict
+def derive_holistic_bones(joints: torch.Tensor) -> torch.Tensor:
+    """Derive the training-time 77-node bone stream."""
+    bone_nodes = []
+    for target, parent in enumerate(HOLISTIC77_PARENT.tolist()):
+        target_node = joints[:, :, :, target : target + 1, :]
+        if parent < 0:
+            bone_nodes.append(torch.zeros_like(target_node))
+        else:
+            bone_nodes.append(
+                target_node - joints[:, :, :, parent : parent + 1, :]
+            )
+    return torch.cat(bone_nodes, dim=3)
 
-    model.load_state_dict(state_dict)
-    model.eval()
 
-    # 4. 创建示例输入 (Dummy Input)
-    # ST-GCN 输入形状: (Batch, Channels, Time, Joints, Person)
-    # WLASL 默认 Time=64, OpenPose 布局 Joints=18 或 根据你的提取设定
-    # 注意：这里的 Joints 数量必须与训练时的骨骼提取逻辑一致
-    # 假设手部关键点提取为 21 点，如果是 OpenPose 整体则是 18
-    # 我们先根据模型内部 graph 获取点的数量
-    num_joints = model.graph.num_node
-    print(f"检测到图节点数量 (Joints): {num_joints}")
+def derive_motion(joints: torch.Tensor) -> torch.Tensor:
+    """Derive first-order motion with a zero first frame, as in training."""
+    temporal_delta = joints[:, :, 1:, :, :] - joints[:, :, :-1, :, :]
+    return torch.cat(
+        (torch.zeros_like(joints[:, :, :1, :, :]), temporal_delta),
+        dim=2,
+    )
 
-    example_input = torch.rand(1, 3, 64, num_joints, 1)
 
-    # 5. 转换为 TorchScript (Tracing)
-    print("正在进行 TorchScript Tracing...")
+class CslDailyAndroidWrapper(nn.Module):
+    """Expose a joint-only variable-length interface and CTC logits output."""
+
+    def __init__(self, model: nn.Module):
+        super().__init__()
+        self.model = model
+
+    def forward(self, joints: torch.Tensor) -> torch.Tensor:
+        if (
+            joints.ndim != 5
+            or joints.shape[1] != 3
+            or joints.shape[3] != CONTRACT.point_count
+            or joints.shape[4] != 1
+        ):
+            raise ValueError(
+                f"Expected joints [N,3,T,77,1], got {tuple(joints.shape)}"
+            )
+        bones = derive_holistic_bones(joints)
+        motion = derive_motion(joints)
+        output = self.model(joints, bones, motion)
+        if isinstance(output, dict):
+            return output["ctc_logits"]
+        return output
+
+
+def _build_model() -> CSLTModel:
+    encoder = FourPartMultiStreamSTGCN(
+        num_class=10,
+        in_channels=3,
+        edge_importance_weighting=True,
+    )
+    model = CSLTModel(
+        encoder=encoder,
+        in_channels=768,
+        out_channels=1024,
+        num_classes=CONTRACT.class_count,
+        temporal_adapter_type="legacy",
+    )
+    matched = 0
+    for module in model.modules():
+        if isinstance(module, FourPartStreamSTGCN):
+            module.residual_scale = CONTRACT.residual_scale
+            matched += 1
+    if matched != 3:
+        raise RuntimeError(f"Expected 3 holistic streams, found {matched}")
+    return model
+
+
+def _load_weights(model: nn.Module, checkpoint: Path) -> None:
     try:
-        traced_script_module = torch.jit.trace(model, example_input)
-    except Exception as e:
-        print(f"Tracing 失败: {e}")
-        print("尝试使用 Scripting 模式...")
-        traced_script_module = torch.jit.script(model)
+        state = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    except TypeError:  # PyTorch 1.13 does not have the weights_only keyword.
+        state = torch.load(checkpoint, map_location="cpu")
+    if isinstance(state, dict) and "state_dict" in state:
+        state = state["state_dict"]
+    if not isinstance(state, dict):
+        raise TypeError(f"Unsupported checkpoint payload: {type(state)!r}")
+    normalized = {key.removeprefix("module."): value for key, value in state.items()}
+    model.load_state_dict(normalized, strict=True)
 
-    # 6. 移动端优化
-    print("正在进行移动端性能优化...")
-    optimized_module = optimize_for_mobile(traced_script_module)
 
-    # 7. 保存文件
-    assets_dir = os.path.dirname(save_path)
-    if not os.path.exists(assets_dir):
-        os.makedirs(assets_dir)
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
-    optimized_module._save_for_lite_interpreter(save_path)
-    print(f"成功! 移动端模型已保存至: {save_path}")
-    print(f"文件大小: {os.path.getsize(save_path) / (1024*1024):.2f} MB")
+
+def lite_bytecode_version(path: Path) -> int:
+    with Path(path).open("rb") as handle:
+        return _get_model_bytecode_version(handle)
+
+
+def export(checkpoint: Path = DEFAULT_CHECKPOINT, output: Path = DEFAULT_OUTPUT) -> dict:
+    compatibility_error = android_lite_exporter_compatibility_error(torch.__version__)
+    if compatibility_error:
+        raise RuntimeError(compatibility_error)
+    checkpoint = checkpoint.resolve()
+    output = output.resolve()
+    if not checkpoint.is_file():
+        raise FileNotFoundError(f"Checkpoint not found: {checkpoint}")
+    checkpoint_hash = _sha256(checkpoint)
+    if checkpoint == DEFAULT_CHECKPOINT.resolve() and checkpoint_hash != CONTRACT.checkpoint_sha256:
+        raise RuntimeError(
+            "Selected checkpoint hash does not match the pinned residual020 contract"
+        )
+
+    torch.manual_seed(42)
+    model = _build_model()
+    _load_weights(model, checkpoint)
+    wrapper = CslDailyAndroidWrapper(model).eval()
+    example = torch.zeros(1, 3, 96, CONTRACT.point_count, 1)
+
+    with torch.inference_mode():
+        eager_output = wrapper(example)
+        traced = torch.jit.trace(wrapper, example, strict=False)
+        traced = torch.jit.freeze(traced.eval())
+        optimized = optimize_for_mobile(traced)
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary_output = output.with_suffix(".tmp.ptl")
+    optimized._save_for_lite_interpreter(str(temporary_output))
+
+    loaded = torch.jit.load(str(temporary_output), map_location="cpu").eval()
+    with torch.inference_mode():
+        lite_output = loaded(example)
+        variable_output = loaded(
+            torch.zeros(1, 3, 64, CONTRACT.point_count, 1)
+        )
+    if lite_output.ndim != 3 or lite_output.shape[-1] != CONTRACT.class_count:
+        raise RuntimeError(
+            f"Unexpected mobile output shape: {tuple(lite_output.shape)}"
+        )
+    if variable_output.ndim != 3 or variable_output.shape[-1] != CONTRACT.class_count:
+        raise RuntimeError("Exported model did not retain variable-length input support")
+    torch.testing.assert_close(lite_output, eager_output, rtol=1e-4, atol=1e-5)
+
+    os.replace(temporary_output, output)
+    vocabulary_output = export_android_vocabulary()
+    manifest = {
+        "schema_version": 2,
+        "dataset": "CSL-Daily",
+        "pipeline": "holistic77_residual020_prefix_beam",
+        "source_checkpoint": str(checkpoint),
+        "source_checkpoint_sha256": checkpoint_hash,
+        "input_shape": [1, 3, "T", CONTRACT.point_count, 1],
+        "example_input_frames": 96,
+        "output_shape": [1, "T'", CONTRACT.class_count],
+        "derived_streams": ["bones", "motion"],
+        "residual_scale": CONTRACT.residual_scale,
+        "decoder": {
+            "type": "ctc_prefix_beam",
+            "blank_id": CONTRACT.blank_id,
+            "token_min_id": CONTRACT.token_min_id,
+            "token_max_id": CONTRACT.token_max_id,
+            "temperature": CONTRACT.temperature,
+            "blank_bias": CONTRACT.blank_bias,
+            "beam_width": CONTRACT.beam_width,
+            "token_top_k": CONTRACT.token_top_k,
+        },
+        "validated_dev_metrics": {
+            "wer": CONTRACT.dev_wer,
+            "bleu_4": CONTRACT.dev_bleu_4,
+            "rouge_l": CONTRACT.dev_rouge_l,
+        },
+        "vocabulary": str(vocabulary_output.resolve()),
+        "torch_version": torch.__version__,
+        "android_lite_runtime_version": CONTRACT.android_lite_runtime_version,
+        "lite_bytecode_version": lite_bytecode_version(output),
+        "output": str(output),
+        "output_size_bytes": output.stat().st_size,
+        "output_sha256": _sha256(output),
+    }
+    manifest_path = output.with_suffix(output.suffix + ".manifest.json")
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return manifest
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--checkpoint", type=Path, default=DEFAULT_CHECKPOINT)
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    args = parser.parse_args()
+    print(json.dumps(export(args.checkpoint, args.output), ensure_ascii=False, indent=2))
+
 
 if __name__ == "__main__":
-    export()
+    main()

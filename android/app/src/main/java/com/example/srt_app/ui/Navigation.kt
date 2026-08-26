@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -33,83 +34,51 @@ fun SenseBottomNavBar(
     onNavigateToProfile: () -> Unit,
     onNavigateToTranslator: () -> Unit
 ) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)),
-        color = SurfaceContainer.copy(alpha = 0.98f),
-        border = BorderStroke(1.dp, OutlineVariant.copy(alpha = 0.24f)),
-        shadowElevation = 18.dp
+    NavigationBar(
+        modifier = modifier.fillMaxWidth(),
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        windowInsets = NavigationBarDefaults.windowInsets,
     ) {
-        Row(
-            modifier = Modifier
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 10.dp)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            NavItem(
-                modifier = Modifier.weight(1f),
-                icon = Icons.Default.Person,
-                label = stringResource(R.string.profile),
-                isActive = selectedTab == 0,
-                onClick = onNavigateToProfile
-            )
-            NavItem(
-                modifier = Modifier.weight(1f),
-                icon = Icons.Default.Translate,
-                label = stringResource(R.string.translator),
-                isActive = selectedTab == 1,
-                onClick = onNavigateToTranslator
-            )
-        }
+        NavItem(
+            modifier = Modifier.weight(1f),
+            icon = Icons.Default.Translate,
+            label = stringResource(R.string.translator),
+            isActive = selectedTab == 1,
+            onClick = onNavigateToTranslator,
+        )
+        NavItem(
+            modifier = Modifier.weight(1f),
+            icon = Icons.Default.Person,
+            label = stringResource(R.string.profile),
+            isActive = selectedTab == 0,
+            onClick = onNavigateToProfile,
+        )
     }
 }
 
 @Composable
-fun NavItem(
+fun RowScope.NavItem(
     modifier: Modifier = Modifier,
     icon: ImageVector,
     label: String,
     isActive: Boolean,
     onClick: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier
-            .then(modifier)
-            .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable { onClick() }
-            .padding(2.dp),
-        color = if (isActive) PrimaryColor else Color.Transparent,
-        shape = RoundedCornerShape(14.dp),
-        border = if (isActive) null else BorderStroke(1.dp, OutlineVariant.copy(alpha = 0.18f))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (isActive) OnPrimaryFixed else OnSurfaceVariant,
-                modifier = Modifier.size(22.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isActive) OnPrimaryFixed else OnSurfaceVariant
-                )
-            )
-        }
-    }
+    NavigationBarItem(
+        selected = isActive,
+        onClick = onClick,
+        icon = { Icon(imageVector = icon, contentDescription = label) },
+        label = { Text(text = label) },
+        modifier = modifier,
+        colors = NavigationBarItemDefaults.colors(
+            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedTextColor = MaterialTheme.colorScheme.onSurface,
+            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+    )
 }
 
 @Composable

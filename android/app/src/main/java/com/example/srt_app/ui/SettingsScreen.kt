@@ -1,30 +1,62 @@
 package com.example.srt_app.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.srt_app.R
-import com.example.srt_app.ui.theme.*
+import com.example.srt_app.ml.DEPLOYED_OUTPUT_LANGUAGE
+import com.example.srt_app.ml.DEPLOYED_SIGN_LANGUAGE
 import com.example.srt_app.utils.UserSettings
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -34,10 +66,8 @@ fun SettingsScreen(
     onNavigateToProfile: () -> Unit,
     onSave: (UserSettings) -> Unit,
     onReset: () -> Unit = {},
-    // Current actual settings
-    initialSettings: UserSettings
+    initialSettings: UserSettings,
 ) {
-    // Local state for editing
     var appLanguage by remember { mutableStateOf(initialSettings.appLanguage) }
     var signLanguage by remember { mutableStateOf(initialSettings.signLanguageStandard) }
     var outputLanguage by remember { mutableStateOf(initialSettings.outputLanguage) }
@@ -46,137 +76,108 @@ fun SettingsScreen(
     var autoFocus by remember { mutableStateOf(initialSettings.autoFocus) }
     var textSize by remember { mutableStateOf(initialSettings.textSize) }
     var displayDuration by remember { mutableStateOf(initialSettings.displayDuration) }
-    var flashOnTranslation by remember { mutableStateOf(initialSettings.flashOnTranslation) }
     var vibration by remember { mutableStateOf(initialSettings.vibration) }
     var showUserGuideDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
-    var showUpgradeDialog by remember { mutableStateOf(false) }
 
-    fun currentSettings(): UserSettings {
-        return UserSettings(
-            appLanguage = appLanguage,
-            signLanguageStandard = signLanguage,
-            outputLanguage = outputLanguage,
-            showSkeleton = showSkeleton,
-            confidenceThreshold = confidenceThreshold,
-            autoFocus = autoFocus,
-            textSize = textSize,
-            displayDuration = displayDuration,
-            flashOnTranslation = flashOnTranslation,
-            vibration = vibration,
-
-            userName = initialSettings.userName,
-            userRole = initialSettings.userRole,
-            totalTranslations = initialSettings.totalTranslations,
-            accuracy = initialSettings.accuracy,
-            streakDays = initialSettings.streakDays,
-            expertLevel = initialSettings.expertLevel,
-            helpedCount = initialSettings.helpedCount,
-            fastestDelay = initialSettings.fastestDelay,
-
-            isLoggedIn = initialSettings.isLoggedIn,
-            authToken = initialSettings.authToken,
-            accessToken = initialSettings.accessToken,
-            refreshToken = initialSettings.refreshToken
-        )
-    }
+    fun currentSettings() = initialSettings.copy(
+        appLanguage = appLanguage,
+        signLanguageStandard = signLanguage,
+        outputLanguage = outputLanguage,
+        showSkeleton = showSkeleton,
+        confidenceThreshold = confidenceThreshold,
+        autoFocus = autoFocus,
+        textSize = textSize,
+        displayDuration = displayDuration,
+        flashOnTranslation = false,
+        vibration = vibration,
+    )
 
     fun resetLocalSettings() {
         appLanguage = "en"
-        signLanguage = "ASL"
-        outputLanguage = "en"
+        signLanguage = DEPLOYED_SIGN_LANGUAGE
+        outputLanguage = DEPLOYED_OUTPUT_LANGUAGE
         showSkeleton = true
         confidenceThreshold = 0.5f
         autoFocus = true
         textSize = "AA"
         displayDuration = "5s"
-        flashOnTranslation = false
         vibration = true
         onReset()
         showResetDialog = false
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Surface(
-                color = Color(0xFF0E0E0E).copy(alpha = 0.8f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                TopAppBar(
-                    title = { 
-                        Text(
-                            stringResource(R.string.settings_title), 
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White 
-                        ) 
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = PrimaryColor)
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = {
-                            onSave(currentSettings())
-                        }) {
-                            Icon(Icons.Default.Save, contentDescription = stringResource(R.string.save), tint = PrimaryColor)
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
-                )
-            }
-        },
-        containerColor = Color(0xFF0E0E0E),
-        bottomBar = {
-            // Reusing the same SenseBottomNavBar but for the settings context (simplified)
-            SenseBottomNavBar(
-                modifier = Modifier,
-                selectedTab = -1,
-                onNavigateToProfile = onNavigateToProfile,
-                onNavigateToTranslator = onBack
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.settings_title),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.back),
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { onSave(currentSettings()) }) {
+                        Icon(
+                            imageVector = Icons.Default.Save,
+                            contentDescription = stringResource(R.string.save),
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
             )
-        }
+        },
     ) { paddingValues ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            item { Spacer(modifier = Modifier.height(8.dp)) }
-
-            // 1. Camera & Tracking Section
             item {
                 SettingsSection(title = stringResource(R.string.header_camera_tracking)) {
-                    // Confidence Threshold (Sensitivity)
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Speed, contentDescription = null, tint = PrimaryColor, modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.width(16.dp))
-                                Text(stringResource(R.string.confidence_threshold), color = Color.White, fontWeight = FontWeight.Medium)
-                            }
-                            Text(String.format("%.1f%%", confidenceThreshold * 100), color = PrimaryColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Icon(
+                                imageVector = Icons.Default.Speed,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = stringResource(R.string.confidence_threshold),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = 14.dp),
+                            )
+                            Text(
+                                text = "%.0f%%".format(confidenceThreshold * 100),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
-                        Spacer(modifier = Modifier.height(12.dp))
                         Slider(
                             value = confidenceThreshold,
                             onValueChange = { confidenceThreshold = it },
-                            valueRange = 0.1f..0.9f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = PrimaryColor,
-                                activeTrackColor = PrimaryColor,
-                                inactiveTrackColor = SurfaceContainerHighest
-                            )
+                            valueRange = 0.2f..0.9f,
+                            steps = 6,
                         )
                     }
-
-                    // Show Skeleton
+                    SettingsDivider()
                     SettingItem(
                         icon = Icons.Default.Visibility,
                         title = stringResource(R.string.show_skeleton_overlay),
@@ -186,237 +187,123 @@ fun SettingsScreen(
                             Switch(
                                 checked = showSkeleton,
                                 onCheckedChange = { showSkeleton = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = PrimaryColor)
                             )
-                        }
+                        },
                     )
-
-                    // Auto-focus
+                    SettingsDivider()
                     SettingItem(
                         icon = Icons.Default.CenterFocusStrong,
                         title = stringResource(R.string.auto_focus),
                         onClick = { autoFocus = !autoFocus },
                         trailing = {
                             Switch(
-                                checked = autoFocus, 
+                                checked = autoFocus,
                                 onCheckedChange = { autoFocus = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = PrimaryColor)
                             )
-                        }
+                        },
                     )
                 }
             }
 
-            // 2. Translation Section
             item {
                 SettingsSection(title = stringResource(R.string.header_translation)) {
-                    // App Language
-                    SettingItem(
+                    ChoiceSetting(
                         icon = Icons.Default.Language,
                         title = stringResource(R.string.app_language),
-                        subtitle = if (appLanguage == "en") stringResource(R.string.lang_english) else stringResource(R.string.lang_chinese),
-                        onClick = { appLanguage = if (appLanguage == "en") "zh" else "en" },
-                        trailing = {
-                            IconButton(onClick = {
-                                appLanguage = if (appLanguage == "en") "zh" else "en"
-                            }) {
-                                Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = OnSurfaceVariant)
-                            }
-                        }
+                        options = listOf(
+                            "en" to stringResource(R.string.lang_english),
+                            "zh" to stringResource(R.string.lang_chinese),
+                        ),
+                        selected = appLanguage,
+                        onSelect = { appLanguage = it },
                     )
-
-                    // Standard selection (simple toggle for demo)
-                    SettingItem(
+                    SettingsDivider()
+                    ChoiceSetting(
                         icon = Icons.Default.Translate,
                         title = stringResource(R.string.sign_language_standard),
-                        subtitle = if (signLanguage == "ASL") stringResource(R.string.std_asl) else stringResource(R.string.std_csl),
-                        onClick = { signLanguage = if (signLanguage == "ASL") "CSL" else "ASL" },
-                        trailing = {
-                            IconButton(onClick = {
-                                signLanguage = if (signLanguage == "ASL") "CSL" else "ASL"
-                            }) {
-                                Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = OnSurfaceVariant)
-                            }
-                        }
+                        options = listOf(DEPLOYED_SIGN_LANGUAGE to "CSL (CSL-Daily)"),
+                        selected = signLanguage,
+                        onSelect = { signLanguage = it },
                     )
-                    
-                    SettingItem(
+                    SettingsDivider()
+                    ChoiceSetting(
                         icon = Icons.Default.Translate,
                         title = stringResource(R.string.output_language),
-                        subtitle = if (outputLanguage == "en") stringResource(R.string.lang_english) else stringResource(R.string.lang_chinese),
-                        onClick = { outputLanguage = if (outputLanguage == "en") "zh" else "en" },
-                        trailing = {
-                            IconButton(onClick = {
-                                outputLanguage = if (outputLanguage == "en") "zh" else "en"
-                            }) {
-                                Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = OnSurfaceVariant)
-                            }
-                        }
+                        options = listOf(
+                            DEPLOYED_OUTPUT_LANGUAGE to stringResource(R.string.lang_chinese),
+                        ),
+                        selected = outputLanguage,
+                        onSelect = { outputLanguage = it },
                     )
-
-                    // Text Size Toggle
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.FormatSize, contentDescription = null, tint = PrimaryColor, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Text(stringResource(R.string.text_size), color = Color.White, fontWeight = FontWeight.Medium)
-                        }
-                        
-                        Row(
-                            modifier = Modifier
-                                .background(SurfaceContainerHighest, RoundedCornerShape(8.dp))
-                                .padding(4.dp)
-                        ) {
-                            TextSizeButton("A", active = textSize == "A") { textSize = "A" }
-                            TextSizeButton("AA", active = textSize == "AA") { textSize = "AA" }
-                            TextSizeButton("AAA", active = textSize == "AAA") { textSize = "AAA" }
-                        }
-                    }
-
-                    // Display Duration
-                    SettingItem(
-                        icon = Icons.Default.Timer,
+                    SettingsDivider()
+                    ChoiceSetting(
+                        icon = Icons.Default.Info,
+                        title = stringResource(R.string.text_size),
+                        options = listOf("A" to "A", "AA" to "AA", "AAA" to "AAA"),
+                        selected = textSize,
+                        onSelect = { textSize = it },
+                    )
+                    SettingsDivider()
+                    ChoiceSetting(
+                        icon = Icons.Default.Info,
                         title = stringResource(R.string.display_duration),
-                        subtitle = stringResource(R.string.display_duration_subtitle),
-                        onClick = {
-                            displayDuration = when(displayDuration) {
-                                "3s" -> "5s"
-                                "5s" -> "8s"
-                                else -> "3s"
-                            }
-                        },
-                        trailing = {
-                            IconButton(onClick = {
-                                displayDuration = when(displayDuration) {
-                                    "3s" -> "5s"
-                                    "5s" -> "8s"
-                                    else -> "3s"
-                                }
-                            }) {
-                                Text(displayDuration, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            }
-                        }
+                        options = listOf("3s" to "3 s", "5s" to "5 s", "8s" to "8 s"),
+                        selected = displayDuration,
+                        onSelect = { displayDuration = it },
                     )
                 }
             }
 
-            // 3. Notifications Section
             item {
                 SettingsSection(title = stringResource(R.string.header_notifications)) {
-                    SettingItem(
-                        icon = Icons.Default.FlashlightOn,
-                        title = stringResource(R.string.flash_on_translation),
-                        onClick = { flashOnTranslation = !flashOnTranslation },
-                        trailing = {
-                            Switch(
-                                checked = flashOnTranslation, 
-                                onCheckedChange = { flashOnTranslation = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = PrimaryColor)
-                            )
-                        }
-                    )
                     SettingItem(
                         icon = Icons.Default.Vibration,
                         title = stringResource(R.string.vibration),
                         onClick = { vibration = !vibration },
                         trailing = {
                             Switch(
-                                checked = vibration, 
+                                checked = vibration,
                                 onCheckedChange = { vibration = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = PrimaryColor)
                             )
-                        }
+                        },
                     )
                 }
             }
 
-            // 4. About & Help
             item {
                 SettingsSection(title = stringResource(R.string.header_about_help)) {
                     SettingItem(
                         icon = Icons.Default.HelpOutline,
                         title = stringResource(R.string.user_guide),
                         onClick = { showUserGuideDialog = true },
-                        trailing = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = OnSurfaceVariant) }
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                            )
+                        },
                     )
+                    SettingsDivider()
                     SettingItem(
                         icon = Icons.Default.Info,
                         title = stringResource(R.string.version),
-                        trailing = { Text("v1.0.0-stable", color = OnSurfaceVariant, fontSize = 14.sp) }
+                        trailing = {
+                            Text(
+                                text = "1.0.0",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
                     )
-                    
-                    // Danger Zone
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        thickness = 1.dp,
-                        color = Color.White.copy(alpha = 0.05f)
-                    )
-                    
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showResetDialog = true }
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.Logout, contentDescription = null, tint = Color(0xFFFF716C), modifier = Modifier.size(20.dp))
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Text(stringResource(R.string.reset_settings), color = Color(0xFFFF716C), fontWeight = FontWeight.Medium)
-                    }
-                }
-            }
-
-            // 5. Promotional Card
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(SurfaceContainerHigh)
-                        .padding(24.dp)
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            stringResource(R.string.pro_tracking_title), 
-                            style = MaterialTheme.typography.titleLarge, 
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            stringResource(R.string.pro_tracking_desc),
-                            color = OnSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.fillMaxWidth(0.7f)
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(
-                            onClick = { showUpgradeDialog = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryColor),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(stringResource(R.string.upgrade_now).uppercase(), fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
-                    }
-
-                    Icon(
-                        Icons.Default.WorkspacePremium, 
-                        contentDescription = null, 
-                        tint = PrimaryColor.copy(alpha = 0.1f),
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .size(80.dp)
+                    SettingsDivider()
+                    SettingItem(
+                        icon = Icons.Default.RestartAlt,
+                        title = stringResource(R.string.reset_settings),
+                        onClick = { showResetDialog = true },
+                        contentColor = MaterialTheme.colorScheme.error,
                     )
                 }
             }
-
-            item { Spacer(modifier = Modifier.height(32.dp)) }
+            item { Spacer(modifier = Modifier.height(24.dp)) }
         }
     }
 
@@ -424,15 +311,12 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showUserGuideDialog = false },
             title = { Text(stringResource(R.string.user_guide_title)) },
-            text = { Text(stringResource(R.string.user_guide_body), color = OnSurfaceVariant) },
+            text = { Text(stringResource(R.string.user_guide_body)) },
             confirmButton = {
                 TextButton(onClick = { showUserGuideDialog = false }) {
                     Text(stringResource(R.string.ok))
                 }
             },
-            containerColor = SurfaceContainer,
-            titleContentColor = Color.White,
-            textContentColor = OnSurfaceVariant
         )
     }
 
@@ -440,10 +324,13 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
             title = { Text(stringResource(R.string.reset_settings_title)) },
-            text = { Text(stringResource(R.string.reset_settings_desc), color = OnSurfaceVariant) },
+            text = { Text(stringResource(R.string.reset_settings_desc)) },
             confirmButton = {
                 TextButton(onClick = { resetLocalSettings() }) {
-                    Text(stringResource(R.string.reset), color = DangerColor)
+                    Text(
+                        text = stringResource(R.string.reset),
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             },
             dismissButton = {
@@ -451,48 +338,30 @@ fun SettingsScreen(
                     Text(stringResource(R.string.cancel))
                 }
             },
-            containerColor = SurfaceContainer,
-            titleContentColor = Color.White,
-            textContentColor = OnSurfaceVariant
-        )
-    }
-
-    if (showUpgradeDialog) {
-        AlertDialog(
-            onDismissRequest = { showUpgradeDialog = false },
-            title = { Text(stringResource(R.string.upgrade_title)) },
-            text = { Text(stringResource(R.string.upgrade_desc), color = OnSurfaceVariant) },
-            confirmButton = {
-                TextButton(onClick = { showUpgradeDialog = false }) {
-                    Text(stringResource(R.string.ok))
-                }
-            },
-            containerColor = SurfaceContainer,
-            titleContentColor = Color.White,
-            textContentColor = OnSurfaceVariant
         )
     }
 }
 
 @Composable
-fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+fun SettingsSection(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = title.uppercase(),
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp
-            ),
-            color = OnSurfaceVariant,
-            modifier = Modifier.padding(start = 8.dp, bottom = 12.dp)
+            text = title,
+            modifier = Modifier.padding(horizontal = 4.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
         )
         Surface(
-            color = SurfaceContainer,
-            shape = RoundedCornerShape(24.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(content = content)
-        }
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            content = { Column(content = content) },
+        )
     }
 }
 
@@ -502,45 +371,85 @@ fun SettingItem(
     title: String,
     subtitle: String? = null,
     onClick: (() -> Unit)? = null,
-    trailing: @Composable () -> Unit
+    trailing: (@Composable () -> Unit)? = null,
+    contentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = onClick != null) { onClick?.invoke() }
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = PrimaryColor, modifier = Modifier.size(20.dp))
-        Spacer(modifier = Modifier.width(16.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 16.sp)
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (contentColor == MaterialTheme.colorScheme.onSurface) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                contentColor
+            },
+            modifier = Modifier.size(22.dp),
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 14.dp),
+        ) {
+            Text(text = title, color = contentColor)
             if (subtitle != null) {
-                Text(subtitle, color = OnSurfaceVariant, fontSize = 12.sp)
+                Text(
+                    text = subtitle,
+                    modifier = Modifier.padding(top = 3.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
-        trailing()
+        trailing?.invoke()
     }
 }
 
 @Composable
-fun TextSizeButton(label: String, active: Boolean, onClick: () -> Unit) {
-    Surface(
-        color = if (active) PrimaryColor else Color.Transparent,
-        shape = RoundedCornerShape(8.dp),
-        modifier = Modifier
-            .width(48.dp)
-            .height(32.dp)
-            .clickable { onClick() }
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                color = if (active) OnPrimaryFixed else Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp
+private fun ChoiceSetting(
+    icon: ImageVector,
+    title: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
             )
+            Text(
+                text = title,
+                modifier = Modifier.padding(start = 14.dp),
+            )
+        }
+        Row(
+            modifier = Modifier.padding(start = 36.dp, top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { (value, label) ->
+                FilterChip(
+                    selected = selected == value,
+                    onClick = { onSelect(value) },
+                    label = { Text(label) },
+                )
+            }
         }
     }
 }
 
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        color = MaterialTheme.colorScheme.outlineVariant,
+    )
+}

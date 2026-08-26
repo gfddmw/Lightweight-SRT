@@ -1,154 +1,200 @@
 package com.example.srt_app.ml
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.pytorch.IValue
 import org.pytorch.LiteModuleLoader
 import org.pytorch.Module
+import org.pytorch.PyTorchAndroid
 import org.pytorch.Tensor
 import java.io.File
 import java.io.FileOutputStream
-import java.io.IOException
 
-/**
- * 负责 PyTorch Mobile 轻量级模型 (ST-GCN) 的加载与端侧推理。
- */
-class LightweightTranslator(private val context: Context) {
+/** CSL-Daily holistic77 inference and continuous CTC decoding. */
+class LightweightTranslator(
+    private val context: Context,
+    private val initializationObserver: ((String) -> Unit)? = null,
+) {
+    @Volatile private var module: Module? = null
+    @Volatile private var vocabulary: CslDailyVocabulary? = null
+    @Volatile private var closed = false
+    @Volatile private var initializationError: String? = null
+    private val decoder = CtcPrefixBeamDecoder()
 
-    private var module: Module? = null
-    private var classLabels: List<String> = emptyList()
-
-    private val MODEL_NAME = "st_gcn_student.ptl"
-    private val LABEL_NAME = "wlasl_class_list.txt"
-
-    /**
-     * 初始化模型加载与配置
-     */
-    fun initialize() {
+    @Synchronized
+    fun initialize(): Boolean {
+        if (module != null) return true
+        if (closed) return false
+        val initializedAt = SystemClock.elapsedRealtime()
+        var activePhase = "start"
         try {
-            // 1. 加载 PyTorch Lite 模型
-            val modelPath = assetFilePath(context, MODEL_NAME)
-            module = LiteModuleLoader.load(modelPath)
-            Log.d("LightweightTranslator", "Model loaded successfully: $MODEL_NAME")
+            activePhase = "manifest_validation"
+            reportInitialization(activePhase, "start")
+            val deploymentManifest = CslDailyDeploymentManifest.load(context)
+            torchLiteRuntimeCompatibilityError(
+                deploymentManifest.androidLiteRuntimeVersion,
+            )?.let { error(it) }
+            reportInitialization(activePhase, "complete", initializedAt)
 
-            // 2. 加载类别标签
-            loadLabels()
-        } catch (e: Exception) {
-            Log.e("LightweightTranslator", "Error loading model or labels", e)
+            activePhase = "torch_thread_configuration"
+            reportInitialization(activePhase, "start")
+            val threadCount = recommendedTorchThreads(Runtime.getRuntime().availableProcessors())
+            PyTorchAndroid.setNumThreads(threadCount)
+            reportInitialization(activePhase, "complete", initializedAt)
+
+            activePhase = "model_asset_prepare"
+            reportInitialization(activePhase, "start")
+            val assetStartedAt = SystemClock.elapsedRealtime()
+            val modelPath = assetFilePath(TRANSLATOR_MODEL_ASSET, deploymentManifest.modelSha256)
+            val assetTimeMs = SystemClock.elapsedRealtime() - assetStartedAt
+            reportInitialization(activePhase, "complete", initializedAt)
+
+            activePhase = "lite_module_load"
+            reportInitialization(activePhase, "start")
+            val loadStartedAt = SystemClock.elapsedRealtime()
+            val loadedModule = LiteModuleLoader.load(modelPath)
+            reportInitialization(activePhase, "complete", initializedAt)
+
+            activePhase = "vocabulary_load"
+            reportInitialization(activePhase, "start")
+            val loadedVocabulary = CslDailyVocabulary.load(context)
+            val loadTimeMs = SystemClock.elapsedRealtime() - loadStartedAt
+            reportInitialization(activePhase, "complete", initializedAt)
+
+            activePhase = "warmup_forward"
+            reportInitialization(activePhase, "start")
+            val warmupStartedAt = SystemClock.elapsedRealtime()
+            val warmupFrames = 32
+            val warmupInput = Tensor.fromBlob(
+                FloatArray(3 * warmupFrames * CSL_DAILY_POINT_COUNT),
+                longArrayOf(1, 3, warmupFrames.toLong(), CSL_DAILY_POINT_COUNT.toLong(), 1),
+            )
+            loadedModule.forward(IValue.from(warmupInput)).toTensor()
+            val warmupTimeMs = SystemClock.elapsedRealtime() - warmupStartedAt
+            reportInitialization(activePhase, "complete", initializedAt)
+
+            if (closed) return false
+            module = loadedModule
+            vocabulary = loadedVocabulary
+            initializationError = null
+            Log.i(
+                PERF_TAG,
+                "translator_init total_ms=${SystemClock.elapsedRealtime() - initializedAt} " +
+                    "asset_ms=$assetTimeMs load_ms=$loadTimeMs warmup_ms=$warmupTimeMs " +
+                    "torch_threads=$threadCount",
+            )
+            return true
+        } catch (error: Throwable) {
+            module = null
+            vocabulary = null
+            initializationError = "phase=$activePhase: ${error.message ?: error.javaClass.simpleName}"
+            reportInitialization(activePhase, "failed", initializedAt, initializationError)
+            Log.e(TAG, "Unable to initialize CSL-Daily translator: $initializationError", error)
+            return false
         }
     }
 
-    private fun loadLabels() {
-        try {
-            val content = context.assets.open(LABEL_NAME).bufferedReader().use { it.readText() }
-            classLabels = content.lines()
-                .filter { it.isNotBlank() }
-                .map { line ->
-                    // 标签格式通常为 "index\tlabel" 或 "index label"
-                    val parts = line.split(Regex("\\s+"), 2)
-                    if (parts.size > 1) parts[1] else line
-                }
-            Log.d("LightweightTranslator", "Labels loaded: ${classLabels.size} classes")
-        } catch (e: IOException) {
-            Log.e("LightweightTranslator", "Error loading labels", e)
-        }
-    }
+    fun initializationFailure(): String? = initializationError
 
-    data class TranslationResult(val text: String, val confidence: Float)
+    data class TranslationResult(
+        val text: String,
+        val confidence: Float,
+        val tokenIds: List<Int> = emptyList(),
+    )
 
-    /**
-     * 接收预处理后的连续帧特征进行手语推理。
-     * 输入格式要求：(1, 3, 64, 42, 1) -> (Batch, Channels, Time, Joints, Person)
-     */
     suspend fun translate(framesFeature: FloatArray): TranslationResult {
         return withContext(Dispatchers.Default) {
-            if (module == null) {
-                Log.e("LightweightTranslator", "Inference failed: Module not initialized")
+            if (module == null && !closed) initialize()
+            val loadedModule = module ?: return@withContext TranslationResult("", 0.0f)
+            val loadedVocabulary = vocabulary
+                ?: return@withContext TranslationResult("", 0.0f)
+            val valuesPerFrame = 3 * CSL_DAILY_POINT_COUNT
+            if (framesFeature.isEmpty() || framesFeature.size % valuesPerFrame != 0) {
+                Log.e(TAG, "Invalid holistic77 tensor size: ${framesFeature.size}")
                 return@withContext TranslationResult("", 0.0f)
             }
-
+            val frameCount = framesFeature.size / valuesPerFrame
             try {
-                val startTime = System.currentTimeMillis()
-                
-                // 1. 输入数据校验
-                val expectedSize = 1 * 3 * 64 * 42 * 1
-                if (framesFeature.size != expectedSize) {
-                    Log.e("LightweightTranslator", "Input size mismatch! Expected $expectedSize, got ${framesFeature.size}")
-                    return@withContext TranslationResult("", 0.0f)
+                val input = Tensor.fromBlob(
+                    framesFeature,
+                    longArrayOf(1, 3, frameCount.toLong(), CSL_DAILY_POINT_COUNT.toLong(), 1),
+                )
+                val startedAt = SystemClock.elapsedRealtime()
+                val forwardStartedAt = SystemClock.elapsedRealtime()
+                val output = loadedModule.forward(IValue.from(input)).toTensor()
+                val forwardTimeMs = SystemClock.elapsedRealtime() - forwardStartedAt
+                val shape = output.shape()
+                require(shape.size == 3 && shape[0] == 1L && shape[2] == CSL_DAILY_CLASS_COUNT.toLong()) {
+                    "Unexpected CSL-Daily logits shape: ${shape.contentToString()}"
                 }
-
-                // 2. 将输入的特征转换为 Tensor
-                // 输入形状调整为 ST-GCN 标准格式: [1, 3, 64, 21, 2]
-                // N=Batch, C=XYZ, T=Frames, V=Joints, M=Hands
-                val inputTensor = Tensor.fromBlob(framesFeature, longArrayOf(1, 3, 64, 21, 2))
-                Log.d("LightweightTranslator", ">>> [INFERENCE] Start: Tensor shape (1, 3, 64, 21, 2)")
-
-                // 3. 执行推理
-                val outputValue = module!!.forward(IValue.from(inputTensor))
-                val outputTensor = outputValue.toTensor()
-                val scores = outputTensor.dataAsFloatArray
-                
-                val inferenceTime = System.currentTimeMillis() - startTime
-                Log.d("LightweightTranslator", ">>> [INFERENCE] End: Cost ${inferenceTime}ms, Output classes: ${scores.size}")
-
-                // 4. 解析输出 (找到 Top-3 置信度用于调试)
-                val topResults = scores.withIndex()
-                    .sortedByDescending { it.value }
-                    .take(3)
-                
-                for (res in topResults) {
-                    val label = if (res.index < classLabels.size) classLabels[res.index] else "Unknown(${res.index})"
-                    Log.d("LightweightTranslator", "Top Result: [$label] Index: ${res.index}, Score: ${res.value}")
-                }
-
-                val bestResult = topResults.first()
-                if (bestResult.index < classLabels.size) {
-                    val label = classLabels[bestResult.index]
-                    TranslationResult(label, bestResult.value)
-                } else {
-                    Log.w("LightweightTranslator", "Best index ${bestResult.index} out of labels bounds (${classLabels.size})")
-                    TranslationResult("", 0.0f)
-                }
-            } catch (e: Exception) {
-                Log.e("LightweightTranslator", "Inference error", e)
+                val decodeStartedAt = SystemClock.elapsedRealtime()
+                val decoded = decoder.decode(
+                    logits = output.dataAsFloatArray,
+                    timeSteps = shape[1].toInt(),
+                    classCount = shape[2].toInt(),
+                )
+                val text = loadedVocabulary.render(decoded.tokenIds)
+                val decodeTimeMs = SystemClock.elapsedRealtime() - decodeStartedAt
+                Log.i(
+                    PERF_TAG,
+                    "translation frames=$frameCount output_steps=${shape[1]} " +
+                        "total_ms=${SystemClock.elapsedRealtime() - startedAt} " +
+                        "forward_ms=$forwardTimeMs decode_ms=$decodeTimeMs " +
+                        "tokens=${decoded.tokenIds.size} confidence=${decoded.confidence} " +
+                        "blank=${text.isBlank()}",
+                )
+                TranslationResult(text, decoded.confidence, decoded.tokenIds)
+            } catch (error: Throwable) {
+                Log.e(TAG, "CSL-Daily inference failed", error)
                 TranslationResult("", 0.0f)
             }
         }
     }
 
-    /**
-     * 释放模型资源
-     */
     fun close() {
+        closed = true
         module = null
+        vocabulary = null
     }
 
-    /**
-     * 辅助函数：将 Assets 中的模型文件复制到内部存储，以便 PyTorch 加载
-     */
-    private fun assetFilePath(context: Context, assetName: String): String {
+    private fun assetFilePath(assetName: String, expectedHash: String?): String {
         val file = File(context.filesDir, assetName)
-        if (file.exists() && file.length() > 0) {
+        val versionFile = File(context.filesDir, "$assetName.sha256")
+        if (
+            file.isFile && file.length() > 0L && expectedHash != null &&
+            versionFile.readTextOrNull() == expectedHash
+        ) {
             return file.absolutePath
         }
-
-        try {
-            context.assets.open(assetName).use { `is` ->
-                FileOutputStream(file).use { os ->
-                    val buffer = ByteArray(4 * 1024)
-                    var read: Int
-                    while (`is`.read(buffer).also { read = it } != -1) {
-                        os.write(buffer, 0, read)
-                    }
-                    os.flush()
-                }
-                return file.absolutePath
-            }
-        } catch (e: IOException) {
-            Log.e("LightweightTranslator", "Error copying asset $assetName", e)
+        context.assets.open(assetName).use { input ->
+            FileOutputStream(file, false).use { output -> input.copyTo(output) }
         }
-        return ""
+        if (expectedHash != null) versionFile.writeText(expectedHash, Charsets.UTF_8)
+        return file.absolutePath
+    }
+
+    private fun File.readTextOrNull(): String? = runCatching {
+        if (isFile) readText(Charsets.UTF_8).trim() else null
+    }.getOrNull()
+
+    private fun reportInitialization(
+        phase: String,
+        event: String,
+        initializedAt: Long? = null,
+        detail: String? = null,
+    ) {
+        val elapsed = initializedAt?.let { " elapsed_ms=${SystemClock.elapsedRealtime() - it}" } ?: ""
+        val suffix = detail?.let { " detail=$it" } ?: ""
+        val message = "translator_init phase=$phase event=$event$elapsed$suffix"
+        Log.i(PERF_TAG, message)
+        initializationObserver?.invoke(message)
+    }
+
+    private companion object {
+        const val TAG = "LightweightTranslator"
+        const val PERF_TAG = "SRTPerf"
     }
 }

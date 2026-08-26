@@ -7,6 +7,10 @@
     <string name="live_translation">Live Translation</string>
     <string name="start_signing">Start signing...</string>
     <string name="profile">Profile</string>
+    <string name="guest_user">Guest</string>
+    <string name="account_synced">Your profile is synced on this device</string>
+    <string name="guest_mode_hint">Sign in to sync your profile</string>
+    <string name="translation_summary">Translation summary</string>
     <string name="translator">Translator</string>
     <string name="settings">Settings</string>
     <string name="menu">Menu</string>
@@ -20,7 +24,14 @@
     <string name="send">Send</string>
     <string name="recognition_ready">Hand detected</string>
     <string name="recognition_waiting">Waiting for hand</string>
+    <string name="recognition_in_progress">Recognizing sign</string>
+    <string name="recognition_complete">Translation ready</string>
+    <string name="recognition_no_match">No recognizable sequence</string>
     <string name="camera_hint">Live camera recognition</string>
+    <string name="hand_guide">Keep both hands inside the frame</string>
+    <string name="recognized_sign">Recognized sign</string>
+    <string name="result_placeholder">Your translation will appear here</string>
+    <string name="no_translation_result">No valid CSL-Daily sequence was recognized. Move your hands and try again.</string>
     <string name="reply_placeholder">Type a quick reply...</string>
     <string name="send_reply">Send reply</string>
     <string name="capture_photo">Capture photo</string>
@@ -134,13 +145,13 @@
     <string name="precision">Precision</string>
 
     <!-- Auth Screens -->
-    <string name="auth_system">AUTHENTICATION SYSTEM</string>
+    <string name="auth_system">Sync your settings and translation activity across devices.</string>
     <string name="email_address">Email Address</string>
     <string name="password">Password</string>
     <string name="sign_in">Sign In</string>
-    <string name="new_to_luminary">New to Luminary?</string>
+    <string name="new_to_luminary">New to Sign Translate?</string>
     <string name="create_account">Create Account</string>
-    <string name="join_luminary">Join Luminary</string>
+    <string name="join_luminary">Create an account</string>
     <string name="start_journey">Start Your Interpretation Journey</string>
     <string name="username">Username</string>
     <string name="already_have_account">Already have an account?</string>
@@ -153,7 +164,7 @@
     <string name="enter_code">Please enter verification code</string>
     <string name="send_code_first">Please get verification code first</string>
     <string name="fill_required_fields">Please fill all required fields</string>
-    <string name="create_secure_account">Create your secure account</string>
+    <string name="create_secure_account">Save your preferences and keep your activity in sync.</string>
     <string name="verification_sent">Verification code sent</string>
     <string name="register_success">Account created</string>
     <string name="bio">Bio</string>

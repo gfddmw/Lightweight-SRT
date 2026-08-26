@@ -55,20 +55,20 @@ fun EditProfileScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.edit_profile).uppercase(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, letterSpacing = 2.sp)) },
+                title = { Text(stringResource(R.string.edit_profile), fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = SurfaceDim,
-                    titleContentColor = Color.White,
-                    navigationIconContentColor = PrimaryColor
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground
                 )
             )
         },
-        containerColor = SurfaceDim
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -179,14 +179,14 @@ fun EditProfileScreen(
                     }
                 },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = PrimaryColor),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 enabled = !isUploading
             ) {
                 if (isUploading) {
                     CircularProgressIndicator(color = OnPrimaryFixed, modifier = Modifier.size(24.dp))
                 } else {
-                    Text(stringResource(R.string.save_changes).uppercase(), fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                    Text(stringResource(R.string.save_changes), fontWeight = FontWeight.SemiBold)
                 }
             }
         }

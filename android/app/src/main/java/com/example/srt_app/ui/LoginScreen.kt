@@ -1,51 +1,73 @@
 package com.example.srt_app.ui
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.*
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.srt_app.R
-import com.example.srt_app.ui.theme.*
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.srt_app.R
 import com.example.srt_app.data.UserRepository
-import com.example.srt_app.utils.TokenManager
 import com.example.srt_app.ui.viewmodel.AuthState
 import com.example.srt_app.ui.viewmodel.AuthViewModel
 import com.example.srt_app.ui.viewmodel.AuthViewModelFactory
-import android.widget.Toast
 
 enum class LoginMode {
     Password, VerificationCode
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(
     repository: UserRepository,
     onLoginSuccess: (String, String, String, String, String) -> Unit,
-    onNavigateToRegister: () -> Unit
+    onNavigateToRegister: () -> Unit,
+    onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
     val factory = remember { AuthViewModelFactory(repository) }
     val viewModel: AuthViewModel = viewModel(factory = factory)
-
     val authState by viewModel.authState.collectAsState()
 
     var loginMode by remember { mutableStateOf(LoginMode.Password) }
@@ -53,8 +75,6 @@ fun LoginScreen(
     var password by remember { mutableStateOf("") }
     var verificationCode by remember { mutableStateOf("") }
     var verificationToken by remember { mutableStateOf("") }
-    
-    // Local Validation Errors
     var emailError by remember { mutableStateOf<String?>(null) }
     var passwordError by remember { mutableStateOf<String?>(null) }
     var codeError by remember { mutableStateOf<String?>(null) }
@@ -66,228 +86,219 @@ fun LoginScreen(
     }
 
     LaunchedEffect(authState) {
-        when (authState) {
+        when (val state = authState) {
             is AuthState.Success -> {
-                val successState = authState as AuthState.Success
                 onLoginSuccess(
-                    successState.accessToken, 
-                    successState.user.username, 
+                    state.accessToken,
+                    state.user.username,
                     "User",
-                    successState.accessToken,
-                    successState.refreshToken
+                    state.accessToken,
+                    state.refreshToken,
                 )
                 viewModel.resetState()
             }
             is AuthState.Error -> {
-                Toast.makeText(context, (authState as AuthState.Error).message, Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
                 viewModel.resetState()
             }
             is AuthState.CodeSent -> {
-                verificationToken = (authState as AuthState.CodeSent).token
+                verificationToken = state.token
                 Toast.makeText(context, context.getString(R.string.verification_sent), Toast.LENGTH_SHORT).show()
             }
-            else -> {}
+            else -> Unit
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SurfaceDim)
-    ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .height(400.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(PrimaryColor.copy(alpha = 0.15f), Color.Transparent)
-                    )
-                )
-        )
-
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.back),
+                        )
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 28.dp)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .padding(innerPadding)
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.Start,
         ) {
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.displaySmall.copy(
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.sp
-                ),
-                color = Color.White
-            )
-            Text(
-                text = stringResource(R.string.auth_system),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold
-                ),
-                color = PrimaryColor
+            AuthScreenHeader(
+                title = stringResource(R.string.sign_in),
+                description = stringResource(R.string.auth_system),
             )
 
-            Spacer(modifier = Modifier.height(36.dp))
-
+            Spacer(modifier = Modifier.height(28.dp))
             AuthModeToggle(
                 loginMode = loginMode,
-                onModeChange = { loginMode = it }
+                onModeChange = { loginMode = it },
             )
-
             Spacer(modifier = Modifier.height(24.dp))
 
             SenseInputField(
                 value = email,
-                onValueChange = { 
+                onValueChange = {
                     email = it
-                    if (emailError != null) emailError = null
+                    emailError = null
                 },
                 label = stringResource(R.string.email_address),
                 icon = Icons.Default.Email,
-                errorText = emailError
+                errorText = emailError,
             )
-
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             if (loginMode == LoginMode.Password) {
                 SensePasswordField(
                     value = password,
-                    onValueChange = { 
+                    onValueChange = {
                         password = it
-                        if (passwordError != null) passwordError = null
+                        passwordError = null
                     },
                     label = stringResource(R.string.password),
-                    errorText = passwordError
+                    errorText = passwordError,
                 )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    val forgotInteraction = remember { MutableInteractionSource() }
-                    val forgotPressed by forgotInteraction.collectIsPressedAsState()
-                    val forgotScale by animateFloatAsState(if (forgotPressed) 0.95f else 1f, label = "forgotScale")
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                     TextButton(
                         onClick = {
-                            if (email.isEmpty()) {
+                            if (email.isBlank()) {
                                 emailError = context.getString(R.string.enter_email_first)
                             } else {
-                                Toast.makeText(context, context.getString(R.string.forgot_password_hint), Toast.LENGTH_LONG).show()
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.forgot_password_hint),
+                                    Toast.LENGTH_LONG,
+                                ).show()
                             }
                         },
-                        modifier = Modifier.scale(forgotScale),
-                        interactionSource = forgotInteraction
                     ) {
-                        Text(
-                            text = stringResource(R.string.forgot_password),
-                            color = PrimaryColor,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.labelMedium
-                        )
+                        Text(stringResource(R.string.forgot_password))
                     }
                 }
             } else {
                 SenseVerificationCodeField(
                     value = verificationCode,
-                    onValueChange = { 
+                    onValueChange = {
                         verificationCode = it
-                        if (codeError != null) codeError = null
+                        codeError = null
                     },
                     label = stringResource(R.string.verification_code),
                     onGetCodeClick = {
-                        if (email.isNotEmpty()) {
+                        if (email.isNotBlank()) {
                             viewModel.sendVerificationCode(email)
                         } else {
                             emailError = context.getString(R.string.enter_email_first)
                         }
                     },
                     isGetCodeEnabled = authState !is AuthState.Loading,
-                    errorText = codeError
+                    errorText = codeError,
                 )
             }
 
             Spacer(modifier = Modifier.height(28.dp))
-
-            val buttonInteraction = remember { MutableInteractionSource() }
-            val buttonPressed by buttonInteraction.collectIsPressedAsState()
-            val buttonScale by animateFloatAsState(if (buttonPressed) 0.96f else 1f, label = "buttonScale")
-
             Button(
                 onClick = {
                     emailError = null
                     passwordError = null
                     codeError = null
 
-                    if (email.isEmpty()) {
+                    if (email.isBlank()) {
                         emailError = context.getString(R.string.enter_email_first)
                         return@Button
                     }
 
                     if (loginMode == LoginMode.Password) {
-                        if (password.isEmpty()) {
+                        if (password.isBlank()) {
                             passwordError = context.getString(R.string.enter_password)
                         } else {
-                            viewModel.login(email, password)
+                            viewModel.login(email.trim(), password)
                         }
                     } else {
-                        var hasError = false
-                        if (verificationToken.isEmpty()) {
+                        if (verificationToken.isBlank()) {
                             emailError = context.getString(R.string.send_code_first)
-                            hasError = true
                         }
-                        if (verificationCode.isEmpty()) {
+                        if (verificationCode.isBlank()) {
                             codeError = context.getString(R.string.enter_code)
-                            hasError = true
                         }
-                        if (!hasError) {
-                            viewModel.loginWithCode(email, verificationCode, verificationToken)
+                        if (verificationToken.isNotBlank() && verificationCode.isNotBlank()) {
+                            viewModel.loginWithCode(email.trim(), verificationCode.trim(), verificationToken)
                         }
                     }
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .scale(buttonScale),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = PrimaryColor),
+                    .height(52.dp),
+                shape = RoundedCornerShape(12.dp),
                 enabled = authState !is AuthState.Loading,
-                interactionSource = buttonInteraction
             ) {
                 if (authState is AuthState.Loading) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp), color = OnPrimaryFixed)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp,
+                    )
                 } else {
                     Text(
-                        stringResource(R.string.sign_in).uppercase(),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, letterSpacing = 2.sp),
-                        color = OnPrimaryFixed
+                        text = stringResource(R.string.sign_in),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.new_to_luminary), color = OnSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                val footerLinkInteraction = remember { MutableInteractionSource() }
-                val footerLinkPressed by footerLinkInteraction.collectIsPressedAsState()
-                val footerLinkScale by animateFloatAsState(if (footerLinkPressed) 0.95f else 1f, label = "footerLinkScale")
-                TextButton(
-                    onClick = onNavigateToRegister,
-                    modifier = Modifier.scale(footerLinkScale),
-                    interactionSource = footerLinkInteraction
-                ) {
-                    Text(stringResource(R.string.create_account), color = PrimaryColor, fontWeight = FontWeight.Bold)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 18.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.new_to_luminary),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(onClick = onNavigateToRegister) {
+                    Text(stringResource(R.string.create_account))
                 }
             }
         }
     }
+}
+
+@Composable
+internal fun AuthScreenHeader(
+    title: String,
+    description: String,
+) {
+    Text(
+        text = stringResource(R.string.app_name),
+        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+    )
+    Spacer(modifier = Modifier.height(10.dp))
+    Text(
+        text = title,
+        color = MaterialTheme.colorScheme.onBackground,
+        style = MaterialTheme.typography.headlineLarge,
+        fontWeight = FontWeight.SemiBold,
+    )
+    Text(
+        text = description,
+        modifier = Modifier.padding(top = 8.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyLarge,
+    )
 }
 
 @Composable
@@ -295,54 +306,52 @@ fun AuthModeToggle(loginMode: LoginMode, onModeChange: (LoginMode) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SurfaceContainerLow, RoundedCornerShape(14.dp))
-            .border(1.dp, OutlineVariant.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         AuthModeButton(
             label = stringResource(R.string.password),
             active = loginMode == LoginMode.Password,
-            modifier = Modifier.weight(1f)
-        ) {
-            onModeChange(LoginMode.Password)
-        }
+            modifier = Modifier.weight(1f),
+            onClick = { onModeChange(LoginMode.Password) },
+        )
         AuthModeButton(
             label = stringResource(R.string.verification_code),
             active = loginMode == LoginMode.VerificationCode,
-            modifier = Modifier.weight(1f)
-        ) {
-            onModeChange(LoginMode.VerificationCode)
-        }
+            modifier = Modifier.weight(1f),
+            onClick = { onModeChange(LoginMode.VerificationCode) },
+        )
     }
 }
 
 @Composable
-fun AuthModeButton(label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (isPressed) 0.96f else 1f, label = "scale")
-
+fun AuthModeButton(
+    label: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     Surface(
-        color = if (active) PrimaryColor else Color.Transparent,
-        shape = RoundedCornerShape(10.dp),
         modifier = modifier
             .height(42.dp)
-            .scale(scale)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
+            .clickable(onClick = onClick),
+        color = if (active) MaterialTheme.colorScheme.surface else Color.Transparent,
+        shape = RoundedCornerShape(8.dp),
+        tonalElevation = if (active) 1.dp else 0.dp,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = label,
-                color = if (active) OnPrimaryFixed else OnSurfaceVariant,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.labelMedium,
+                color = if (active) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

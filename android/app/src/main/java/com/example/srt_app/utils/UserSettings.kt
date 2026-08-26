@@ -1,13 +1,16 @@
 package com.example.srt_app.utils
 
+import com.example.srt_app.ml.DEPLOYED_OUTPUT_LANGUAGE
+import com.example.srt_app.ml.DEPLOYED_SIGN_LANGUAGE
+
 /**
  * UI DTO combining local preferences, user profile, and auth state.
  */
 data class UserSettings(
     // Local Preferences
     val appLanguage: String = "en",
-    val signLanguageStandard: String = "ASL",
-    val outputLanguage: String = "en",
+    val signLanguageStandard: String = DEPLOYED_SIGN_LANGUAGE,
+    val outputLanguage: String = DEPLOYED_OUTPUT_LANGUAGE,
     val showSkeleton: Boolean = true,
     val confidenceThreshold: Float = 0.5f,
     val autoFocus: Boolean = true,

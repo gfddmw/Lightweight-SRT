@@ -1,35 +1,52 @@
 package com.example.srt_app.ui
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.srt_app.R
-import com.example.srt_app.ui.theme.*
-import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     onNavigateToTranslator: () -> Unit,
@@ -39,557 +56,258 @@ fun ProfileScreen(
     onLogout: () -> Unit = {},
     userName: String,
     userRole: String,
-    avatarUrl: String, // 新增
+    avatarUrl: String,
     totalTranslations: Int,
-    accuracy: Float
+    accuracy: Float,
 ) {
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
+    val isLoggedIn = userName.isNotBlank() && userName != "Guest"
 
-    var showSecurityDialog by remember { mutableStateOf(false) }
-    var showPrivacyDialog by remember { mutableStateOf(false) }
-    var showAchievementDialog by remember { mutableStateOf(false) }
-    var selectedBadge by remember { mutableStateOf("") }
-
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        gesturesEnabled = true,
-        drawerContent = {
-            ModalDrawerSheet(
-                drawerContainerColor = SurfaceContainer,
-                drawerContentColor = OnSurface,
-                modifier = Modifier.width(300.dp).fillMaxHeight(),
-                drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
-            ) {
-                ProfileDrawerContent(
-                    userName = userName,
-                    avatarUrl = avatarUrl, // 传递头像
-                    onSettingsClick = {
-                        scope.launch { drawerState.close() }
-                        onNavigateToSettings()
-                    },
-                    onEditProfileClick = {
-                        scope.launch { drawerState.close() }
-                        onNavigateToEditProfile() 
-                    },
-                    onSecurityClick = {
-                        scope.launch { drawerState.close() }
-                        showSecurityDialog = true
-                    },
-                    onPrivacyClick = {
-                        scope.launch { drawerState.close() }
-                        showPrivacyDialog = true
-                    },
-                    onLogoutClick = {
-                        scope.launch { drawerState.close() }
-                        onLogout()
-                    },
-                    onLoginClick = {
-                        scope.launch { drawerState.close() }
-                        onNavigateToLogin()
-                    }
-                )
-            }
-        }
-    ) {
-        Scaffold(
-            topBar = {
-                ProfileTopBar(
-                    avatarUrl = avatarUrl, // 传递
-                    onMenuClick = { scope.launch { drawerState.open() } }
-                )
-            },
-            containerColor = SurfaceDim,
-            bottomBar = {
-                SenseBottomNavBar(
-                    selectedTab = 0,
-                    onNavigateToProfile = {}, 
-                    onNavigateToTranslator = onNavigateToTranslator
-                )
-            }
-        ) { paddingValues ->
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .padding(horizontal = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(32.dp)
-            ) {
-                item { Spacer(modifier = Modifier.height(16.dp)) }
-
-                item {
-                    HeroSection(
-                        name = userName,
-                        role = if (userRole == "Elite Interpreter") stringResource(R.string.elite_interpreter) else userRole,
-                        avatarUrl = avatarUrl, // 传递
-                        joinedDate = stringResource(R.string.joined_date)
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.profile),
+                        fontWeight = FontWeight.SemiBold,
                     )
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+        bottomBar = {
+            SenseBottomNavBar(
+                selectedTab = 0,
+                onNavigateToProfile = {},
+                onNavigateToTranslator = onNavigateToTranslator,
+            )
+        },
+    ) { paddingValues ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            item {
+                ProfileHeader(
+                    userName = if (isLoggedIn) userName else stringResource(R.string.guest_user),
+                    avatarUrl = avatarUrl,
+                    supportingText = if (isLoggedIn) {
+                        stringResource(R.string.account_synced)
+                    } else {
+                        stringResource(R.string.guest_mode_hint)
+                    },
+                )
+            }
 
+            if (isLoggedIn && (totalTranslations > 0 || accuracy > 0f)) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        SectionHeader(stringResource(R.string.header_achievements))
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            AchievementBadge(stringResource(R.string.badge_streak), stringResource(R.string.badge_days, "0"), Icons.Default.Whatshot, PrimaryColor) {
-                                selectedBadge = "Streak Expert"
-                                showAchievementDialog = true
-                            }
-                            AchievementBadge(stringResource(R.string.badge_expert), stringResource(R.string.badge_level, "0"), Icons.Default.Psychology, SecondaryColor) {
-                                selectedBadge = "Knowledge Master"
-                                showAchievementDialog = true
-                            }
-                            AchievementBadge(stringResource(R.string.badge_helper), stringResource(R.string.badge_sent, "0"), Icons.Default.Handshake, TertiaryColor) {
-                                selectedBadge = "Community Helper"
-                                showAchievementDialog = true
-                            }
-                            AchievementBadge(stringResource(R.string.badge_fast), stringResource(R.string.badge_delay, "0s"), Icons.Default.Bolt, Color.White) {
-                                selectedBadge = "Speed Demon"
-                                showAchievementDialog = true
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        SectionHeader(stringResource(R.string.header_performance))
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = stringResource(R.string.translation_summary),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            ProgressStatCard(
+                            SummaryItem(
                                 modifier = Modifier.weight(1f),
                                 label = stringResource(R.string.total_translations),
-                                value = if (totalTranslations >= 1000) "%.1fk".format(totalTranslations / 1000.0) else totalTranslations.toString(),
-                                progress = (totalTranslations / 1000f).coerceIn(0f, 1f),
-                                icon = Icons.Default.Translate,
-                                color = PrimaryColor
+                                value = totalTranslations.toString(),
+                                icon = { Icon(Icons.Default.Translate, contentDescription = null) },
                             )
-                            ProgressStatCard(
+                            SummaryItem(
                                 modifier = Modifier.weight(1f),
                                 label = stringResource(R.string.accuracy),
-                                value = "%.1f%%".format(accuracy * 100),
-                                progress = accuracy,
-                                icon = Icons.Default.Verified,
-                                color = SecondaryColor
+                                value = "%.0f%%".format(accuracy * 100),
+                                icon = { Icon(Icons.Default.Verified, contentDescription = null) },
                             )
                         }
                     }
                 }
-
-                item {
-                    SubscriptionCard()
-                }
-
-                item { Spacer(modifier = Modifier.height(32.dp)) }
             }
-        }
-    }
 
-    if (showSecurityDialog) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showSecurityDialog = false }) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                shape = RoundedCornerShape(28.dp),
-                color = SurfaceContainer,
-                border = BorderStroke(1.dp, OutlineVariant.copy(alpha = 0.2f))
-            ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
-                    Text(
-                        text = stringResource(R.string.security).uppercase(),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, letterSpacing = 2.sp, color = PrimaryColor)
-                    )
-
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(stringResource(R.string.pro_tracking_desc), style = MaterialTheme.typography.bodyMedium, color = OnSurfaceVariant)
-                        Surface(
-                            color = SurfaceDim,
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.dp, OutlineVariant.copy(alpha = 0.1f))
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Icon(Icons.Default.Fingerprint, contentDescription = null, tint = PrimaryColor)
-                                    Text("Biometric Lock", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                }
-                                Switch(checked = true, onCheckedChange = {}, colors = SwitchDefaults.colors(checkedThumbColor = PrimaryColor))
-                            }
+                    Column {
+                        AccountItem(
+                            icon = Icons.Default.Settings,
+                            label = stringResource(R.string.settings),
+                            onClick = onNavigateToSettings,
+                        )
+                        if (isLoggedIn) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                            )
+                            AccountItem(
+                                icon = Icons.Default.Edit,
+                                label = stringResource(R.string.edit_profile),
+                                onClick = onNavigateToEditProfile,
+                            )
                         }
                     }
+                }
+            }
 
+            item {
+                if (isLoggedIn) {
                     Button(
-                        onClick = { showSecurityDialog = false },
+                        onClick = onLogout,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryColor),
-                        shape = RoundedCornerShape(16.dp)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        ),
                     ) {
-                        Text(stringResource(R.string.save), color = OnPrimaryFixed, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-
-    if (showPrivacyDialog) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showPrivacyDialog = false }) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                shape = RoundedCornerShape(28.dp),
-                color = SurfaceContainer,
-                border = BorderStroke(1.dp, OutlineVariant.copy(alpha = 0.2f))
-            ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.privacy_policy).uppercase(),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, letterSpacing = 2.sp, color = PrimaryColor)
-                    )
-
-                    Box(modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
-                        Text(stringResource(R.string.subscription_desc), style = MaterialTheme.typography.bodySmall, color = OnSurfaceVariant, lineHeight = 20.sp)
-                    }
-
-                    Button(
-                        onClick = { showPrivacyDialog = false },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryColor),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Text(stringResource(R.string.cancel), color = OnPrimaryFixed, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-
-    if (showAchievementDialog) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showAchievementDialog = false }) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                shape = RoundedCornerShape(28.dp),
-                color = SurfaceContainer,
-                border = BorderStroke(1.dp, OutlineVariant.copy(alpha = 0.2f))
-            ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
-                ) {
-                    Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = PrimaryColor, modifier = Modifier.size(64.dp))
-                    Text(text = selectedBadge.uppercase(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, letterSpacing = 2.sp, color = PrimaryColor))
-                    Text(stringResource(R.string.pro_tracking_title), style = MaterialTheme.typography.bodyMedium, color = OnSurfaceVariant, textAlign = TextAlign.Center)
-                    Button(onClick = { showAchievementDialog = false }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = PrimaryColor), shape = RoundedCornerShape(16.dp)) {
-                        Text(stringResource(R.string.save), color = OnPrimaryFixed, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun ProfileDrawerContent(
-    userName: String,
-    avatarUrl: String, // 新增
-    onSettingsClick: () -> Unit,
-    onEditProfileClick: () -> Unit,
-    onSecurityClick: () -> Unit,
-    onPrivacyClick: () -> Unit,
-    onLogoutClick: () -> Unit,
-    onLoginClick: () -> Unit 
-) {
-    val isLoggedIn = userName != "Guest" && userName.isNotEmpty()
-
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(bottom = 32.dp, top = 16.dp)
-        ) {
-            Surface(
-                modifier = Modifier.size(48.dp),
-                shape = CircleShape,
-                color = PrimaryColor.copy(alpha = 0.1f),
-                border = BorderStroke(1.dp, PrimaryColor.copy(alpha = 0.2f))
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (avatarUrl.isNotEmpty()) {
-                        AsyncImage(
-                            model = avatarUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.clip(CircleShape)
+                        Icon(Icons.Default.Logout, contentDescription = null)
+                        Text(
+                            text = stringResource(R.string.logout),
+                            modifier = Modifier.padding(start = 8.dp),
                         )
-                    } else {
-                        Icon(Icons.Default.Person, contentDescription = null, tint = PrimaryColor, modifier = Modifier.size(24.dp))
                     }
-                }
-            }
-            Spacer(modifier = Modifier.width(16.dp))
-            Column {
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = PrimaryColor)
-                Text(userName, style = MaterialTheme.typography.bodyMedium, color = Color.White)
-            }
-        }
-
-        Divider(color = Color.White.copy(alpha = 0.05f), modifier = Modifier.padding(bottom = 24.dp))
-
-        Text(stringResource(R.string.header_general).uppercase(), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 2.sp), color = OnSurfaceVariant, modifier = Modifier.padding(bottom = 16.dp))
-
-        AccountItem(icon = Icons.Default.Settings, label = stringResource(R.string.settings), onClick = onSettingsClick)
-        AccountItem(icon = Icons.Default.EditNote, label = stringResource(R.string.edit_profile), onClick = onEditProfileClick)
-
-        Spacer(modifier = Modifier.height(32.dp))
-
-        Text(stringResource(R.string.header_legal).uppercase(), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 2.sp), color = OnSurfaceVariant, modifier = Modifier.padding(bottom = 16.dp))
-
-        AccountItem(icon = Icons.Default.Security, label = stringResource(R.string.security), onClick = onSecurityClick)
-        AccountItem(icon = Icons.Default.Policy, label = stringResource(R.string.privacy_policy), onClick = onPrivacyClick)
-
-        Spacer(modifier = Modifier.weight(1f))
-
-        if (isLoggedIn) {
-            LogoutItem(onClick = onLogoutClick)
-        } else {
-            LoginItem(onClick = onLoginClick)
-        }
-    }
-}
-
-@Composable
-fun LoginItem(onClick: () -> Unit) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .background(if (isPressed) PrimaryColor.copy(alpha = 0.25f) else PrimaryColor.copy(alpha = 0.15f))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Surface(modifier = Modifier.size(40.dp), color = PrimaryColor.copy(alpha = 0.2f), shape = RoundedCornerShape(12.dp)) {
-            Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Login, contentDescription = null, tint = PrimaryColor, modifier = Modifier.size(20.dp)) }
-        }
-        Spacer(modifier = Modifier.width(16.dp))
-        Text(stringResource(R.string.sign_in), color = PrimaryColor, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-fun ProfileTopBar(avatarUrl: String, onMenuClick: () -> Unit) { // 新增参数
-    Row(
-        modifier = Modifier.statusBarsPadding().fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(onClick = onMenuClick) {
-            Icon(
-                Icons.Default.MenuOpen,
-                contentDescription = stringResource(R.string.menu),
-                tint = PrimaryColor
-            )
-        }
-
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black, fontSize = 20.sp),
-            color = Color.White
-        )
-
-        Surface(modifier = Modifier.size(40.dp), shape = CircleShape, border = BorderStroke(1.dp, PrimaryColor.copy(alpha = 0.2f)), color = Color.Transparent) {
-            if (avatarUrl.isNotEmpty()) {
-                AsyncImage(model = avatarUrl, contentDescription = null, contentScale = ContentScale.Crop)
-            } else {
-                Icon(Icons.Default.Person, contentDescription = null, tint = PrimaryColor, modifier = Modifier.padding(8.dp))
-            }
-        }
-    }
-}
-
-@Composable
-fun HeroSection(name: String, role: String, avatarUrl: String, joinedDate: String) { // 新增参数
-    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(contentAlignment = Alignment.BottomEnd) {
-            Box(modifier = Modifier.size(128.dp).background(Brush.radialGradient(colors = listOf(PrimaryColor.copy(alpha = 0.25f), Color.Transparent)), CircleShape))
-            Surface(modifier = Modifier.size(128.dp).padding(4.dp), shape = CircleShape, border = BorderStroke(4.dp, Color(0xFF0E0E0E))) {
-                if (avatarUrl.isNotEmpty()) {
-                    AsyncImage(model = avatarUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.clip(CircleShape))
                 } else {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Person, contentDescription = null, tint = PrimaryColor, modifier = Modifier.size(64.dp))
+                    Button(
+                        onClick = onNavigateToLogin,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.Login, contentDescription = null)
+                        Text(
+                            text = stringResource(R.string.sign_in),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
                     }
                 }
             }
-            Surface(color = PrimaryColor, shape = CircleShape, modifier = Modifier.offset(x = (-4).dp, y = (-4).dp)) {
-                Text("PRO", color = OnPrimaryFixed, fontWeight = FontWeight.Black, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), letterSpacing = 1.sp)
-            }
+
+            item { Spacer(modifier = Modifier.height(16.dp)) }
         }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(name, color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-        Text("$role • $joinedDate", color = OnSurfaceVariant, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
     }
 }
 
 @Composable
-fun AchievementBadge(label: String, value: String, icon: ImageVector, color: Color, onClick: () -> Unit) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (isPressed) 0.95f else 1f, label = "scale")
-    Surface(
-        color = Color(0xFF1A1A1A),
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, if (isPressed) color.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.05f)),
-        modifier = Modifier
-            .scale(scale)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
+private fun ProfileHeader(
+    userName: String,
+    avatarUrl: String,
+    supportingText: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.padding(16.dp).width(80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(label, color = OnSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text(value, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
-        }
-    }
-}
-
-@Composable
-fun ProgressStatCard(modifier: Modifier, label: String, value: String, progress: Float, icon: ImageVector, color: Color) {
-    Surface(modifier = modifier, color = SurfaceContainerLow, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, OutlineVariant.copy(alpha = 0.18f))) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
-                Text(value, color = color, fontWeight = FontWeight.Black, fontSize = 14.sp)
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(label.uppercase(), color = OnSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-            Spacer(modifier = Modifier.height(8.dp))
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape), color = color, trackColor = Color.White.copy(alpha = 0.05f))
-        }
-    }
-}
-
-@Composable
-fun AccountItem(icon: ImageVector, label: String, onClick: () -> Unit = {}) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val bgColor = if (isPressed) SurfaceContainerHighest else Color.Transparent
-    Surface(modifier = Modifier.fillMaxWidth(), color = bgColor, shape = RoundedCornerShape(16.dp)) {
-        Row(
-            modifier = Modifier
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick
-                )
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            modifier = Modifier.size(72.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
         ) {
-            Surface(modifier = Modifier.size(40.dp), color = if (isPressed) PrimaryColor.copy(alpha = 0.2f) else SurfaceContainerHigh, shape = RoundedCornerShape(12.dp)) {
-                Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null, tint = if (isPressed) PrimaryColor else OnSurfaceVariant, modifier = Modifier.size(20.dp)) }
+            if (avatarUrl.isNotEmpty()) {
+                AsyncImage(
+                    model = avatarUrl,
+                    contentDescription = stringResource(R.string.profile),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.clip(CircleShape),
+                )
+            } else {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
             }
-            Spacer(modifier = Modifier.width(16.dp))
-            Text(label, color = if (isPressed) PrimaryColor else Color.White, fontWeight = if (isPressed) FontWeight.Bold else FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = if (isPressed) PrimaryColor else OnSurfaceVariant)
+        }
+        Column(modifier = Modifier.padding(start = 16.dp)) {
+            Text(
+                text = userName,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = supportingText,
+                modifier = Modifier.padding(top = 4.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 }
 
 @Composable
-fun LogoutItem(onClick: () -> Unit) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
+private fun SummaryItem(
+    modifier: Modifier,
+    label: String,
+    value: String,
+    icon: @Composable () -> Unit,
+) {
+    Surface(
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                icon()
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Text(
+                text = label,
+                modifier = Modifier.padding(top = 8.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+fun AccountItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit = {},
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .background(if (isPressed) DangerColor.copy(alpha = 0.15f) else DangerColor.copy(alpha = 0.05f))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Surface(modifier = Modifier.size(40.dp), color = DangerColor.copy(alpha = 0.2f), shape = RoundedCornerShape(12.dp)) {
-            Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Logout, contentDescription = null, tint = DangerColor, modifier = Modifier.size(20.dp)) }
-        }
-        Spacer(modifier = Modifier.width(16.dp))
-        Text(stringResource(R.string.logout), color = DangerColor, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-fun SubscriptionCard() {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (isPressed) 0.98f else 1f, label = "scale")
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .scale(scale)
-            .clip(RoundedCornerShape(24.dp))
-            .background(Brush.linearGradient(colors = if (isPressed) listOf(PrimaryColor.copy(alpha = 0.2f), PrimaryColor.copy(alpha = 0.05f)) else listOf(PrimaryColor.copy(alpha = 0.1f), Color.Transparent)))
-            .border(1.dp, PrimaryColor.copy(alpha = if (isPressed) 0.3f else 0.1f), RoundedCornerShape(24.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = {}
-            )
-            .padding(24.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            Icons.Default.AutoAwesome, 
-            contentDescription = null, 
-            tint = PrimaryColor.copy(alpha = if (isPressed) 0.2f else 0.1f), 
-            modifier = Modifier.size(96.dp).align(Alignment.TopEnd).offset(x = 16.dp, y = (-16).dp)
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.subscription_title), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-            Text(stringResource(R.string.subscription_desc), color = OnSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth(0.8f))
-            Button(
-                onClick = { }, 
-                colors = ButtonDefaults.buttonColors(containerColor = PrimaryColor), 
-                shape = RoundedCornerShape(12.dp), 
-                modifier = Modifier.padding(top = 8.dp)
-            ) {
-                Text(stringResource(R.string.manage_subscription).uppercase(), fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            }
-        }
+        Text(
+            text = label,
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 14.dp),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Icon(
+            imageVector = Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
-}
-
-@Composable
-fun SectionHeader(title: String) {
-    Text(
-        text = title.uppercase(), 
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 2.sp), 
-        color = OnSurfaceVariant, 
-        modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
-    )
 }
