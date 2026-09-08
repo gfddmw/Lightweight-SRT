@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "device": "10AFC42P0A001X0",
+  "mode": "features",
+  "split": "test",
+  "summary": {
+    "total_samples": 1,
+    "successful_samples": 1,
+    "failed_samples": 0,
+    "failure_rate": 0.0,
+    "reference_tokens": 4,
+    "substitutions": 1,
+    "deletions": 0,
+    "insertions": 0,
+    "wer": 0.25,
+    "evaluated_exact_sentence_accuracy": 0.0,
+    "overall_exact_sentence_accuracy": 0.0,
+    "latency_ms": {
+      "mean": 1828.0,
+      "p50": 1828.0,
+      "p95": 1828.0,
+      "min": 1828.0,
+      "max": 1828.0
+    }
+  },
+  "records": [
+    {
+      "confidence": 0.52358884,
+      "inference_ms": 1825,
+      "latency_ms": 1828,
+      "prediction": "他 今天 年龄 多少",
+      "preprocessing_ms": 0,
+      "reference": "他 今天 年龄 4",
+      "sample_id": "S000020_P0004_T00",
+      "segment_count": 1,
+      "token_ids": [
+        5,
+        28,
+        198,
+        64
+      ]
+    }
+  ]
+}

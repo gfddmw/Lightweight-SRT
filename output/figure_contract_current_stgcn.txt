@@ -1,0 +1,36 @@
+Core conclusion:
+The deployed CSL-Daily model converts a 77-point Holistic sequence into joint, bone, and motion streams, encodes each stream with shared-hand plus lightweight body/face ST-GCN branches, and emits CTC logits through a 768-to-1024 temporal adapter.
+
+Figure archetype:
+Schematic-led composite.
+
+Target/output:
+16:9 group-meeting/report figure; editable SVG plus PDF and 4K-class PNG preview.
+
+Backend:
+Python only (matplotlib).
+
+Final size:
+16 x 9 inches; PNG at 240 dpi.
+
+Panel map:
+  a: Android deployment pipeline and tensor shapes.
+  b: One-stream four-part topology, shared-hand encoding, and residual fusion.
+  c: Ten-block channel schedules and the internal ST-GCN unit.
+
+Evidence hierarchy:
+  hero evidence: exact deployed forward path and tensor dimensions.
+  validation evidence: parameter breakdown and T=96 -> T'=24 shape check.
+  controls/robustness: explicit note that optional MPHF-Lite, translation decoder, and residual multiscale adapter are not in the deployed graph.
+
+Statistics needed:
+None; this is an architecture schematic.
+
+Source data needed:
+Current model code, deployment contract, exported manifest, and a runtime shape/parameter audit.
+
+Image-integrity notes:
+All diagram elements are generated as vector primitives in Python. No raster source imagery is altered.
+
+Reviewer risk:
+Do not confuse ST-GCN temporal downsampling (blocks 5 and 8) with the stride-1 temporal adapter; do not imply that optional translation or MPHF-Lite modules are deployed.

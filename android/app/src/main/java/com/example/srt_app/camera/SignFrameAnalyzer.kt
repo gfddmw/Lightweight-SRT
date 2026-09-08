@@ -10,12 +10,23 @@ import com.example.srt_app.ml.HolisticLandmarkerHelper
  */
 internal class SignFrameAnalyzer(
     private val holisticLandmarkerHelper: HolisticLandmarkerHelper?,
-    private val isExternalProcessing: () -> Boolean
+    private val frameRateGate: FrameRateGate = FrameRateGate(
+        activeFramesPerSecond = 15.0,
+        idleFramesPerSecond = 5.0,
+    ),
 ) : ImageAnalysis.Analyzer {
 
     override fun analyze(image: ImageProxy) {
-        // 如果外部正在忙，或者识别器未就绪，则丢弃当前帧
-        if (isExternalProcessing() || holisticLandmarkerHelper == null) {
+        if (holisticLandmarkerHelper == null) {
+            image.close()
+            return
+        }
+        if (
+            !frameRateGate.shouldProcess(
+                timestampNs = image.imageInfo.timestamp,
+                active = holisticLandmarkerHelper.isHandTrackingActive(),
+            )
+        ) {
             image.close()
             return
         }

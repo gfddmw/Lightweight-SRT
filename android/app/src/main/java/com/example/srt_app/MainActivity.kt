@@ -36,6 +36,8 @@ import com.example.srt_app.ml.HolisticFrame
 import com.example.srt_app.ml.HolisticLandmarkerHelper
 import com.example.srt_app.ml.HolisticSequenceBuffer
 import com.example.srt_app.ml.GestureEndpointDetector
+import com.example.srt_app.ml.InferenceRequest
+import com.example.srt_app.ml.InferenceRequestScheduler
 import com.example.srt_app.ml.LightweightTranslator
 import com.example.srt_app.ml.StableTranslationPrefix
 import com.example.srt_app.ml.TemporalFrameResampler
@@ -94,9 +96,8 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
     private val stableTranslationPrefix = StableTranslationPrefix()
     private val temporalFrameResampler = TemporalFrameResampler()
     private val gestureEndpointDetector = GestureEndpointDetector()
+    private val inferenceRequestScheduler = InferenceRequestScheduler()
     private var lastProvisionalResult: LightweightTranslator.TranslationResult? = null
-    private var pendingFinalInput: FloatArray? = null
-    private var finalizeActiveInference = false
 
     // Camera States
     private var lensFacing by mutableStateOf(CameraSelector.LENS_FACING_BACK)
@@ -172,7 +173,7 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                 settings?.confidenceThreshold?.let { threshold ->
                     delay(500)
                     holisticLandmarkerHelper?.let { helper ->
-                        helper.minDetectionConfidence = threshold
+                        helper.handDetectionConfidence = threshold
                         helper.setup()
                     }
                 }
@@ -337,7 +338,6 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
 
         frameAnalyzer = SignFrameAnalyzer(
             holisticLandmarkerHelper = holisticLandmarkerHelper,
-            isExternalProcessing = { isProcessing }
         )
     }
 
@@ -353,10 +353,12 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
             analysisCropRight = resultBundle.cropRight
             analysisCropBottom = resultBundle.cropBottom
 
-            if (resultBundle.frame.hasHands && result.landmarks().isNotEmpty()) {
-                val landmarks = result.landmarks()
-                val wrist = landmarks[0][0]
-                val currentWristPos = android.graphics.PointF(wrist.x(), wrist.y())
+            val trackingWrist = resultBundle.trackingWrist
+            if (resultBundle.frame.hasHands && trackingWrist != null) {
+                val currentWristPos = android.graphics.PointF(
+                    trackingWrist.x,
+                    trackingWrist.y,
+                )
 
                 lastWristPosition?.let { lastPos ->
                     val dx = currentWristPos.x - lastPos.x
@@ -375,8 +377,7 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                     translationCandidate = ""
                     translationNotice = ""
                     lastProvisionalResult = null
-                    pendingFinalInput = null
-                    finalizeActiveInference = false
+                    inferenceRequestScheduler.clearPending()
                 }
 
                 if (currentState == RecognitionState.LOCKED) {
@@ -413,6 +414,7 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                     currentState = RecognitionState.LOCKED
                     finishSequence()
                     temporalFrameResampler.reset()
+                    holisticLandmarkerHelper?.resetSequenceState()
                 }
             } else {
                 if (currentState != RecognitionState.IDLE) {
@@ -422,6 +424,7 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                     gestureEndpointDetector.reset()
                     finishSequence()
                     temporalFrameResampler.reset()
+                    holisticLandmarkerHelper?.resetSequenceState()
                 }
             }
         }
@@ -438,21 +441,21 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                 scheduledInput = sequenceBuffer.snapshotChannelFirst()
             }
         }
-        if (scheduledInput != null && !isProcessing) {
-            runTranslation(scheduledInput!!, isFinal = false)
-        }
+        scheduledInput?.let { scheduleTranslation(it, isFinal = false) }
     }
 
-    private fun runTranslation(input: FloatArray, isFinal: Boolean) {
+    private fun scheduleTranslation(input: FloatArray, isFinal: Boolean) {
+        val request = inferenceRequestScheduler.submit(input, isFinal)
+        isProcessing = inferenceRequestScheduler.isActive
+        request?.let(::runTranslation)
+    }
+
+    private fun runTranslation(request: InferenceRequest) {
         isProcessing = true
         lifecycleScope.launch {
             try {
-                val result = translator.translate(input)
-                val promotesActiveInference = !isFinal &&
-                    pendingFinalInput == null &&
-                    finalizeActiveInference
-                val effectiveFinal = isFinal || promotesActiveInference
-                if (promotesActiveInference) finalizeActiveInference = false
+                val result = translator.translate(request.input)
+                val effectiveFinal = inferenceRequestScheduler.activeShouldBeFinal()
                 if (effectiveFinal) {
                     lastProvisionalResult = null
                 } else {
@@ -460,17 +463,9 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                 }
                 presentTranslation(result, effectiveFinal)
             } finally {
-                isProcessing = false
-                val finalInput = pendingFinalInput
-                pendingFinalInput = null
-                when {
-                    finalInput != null -> runTranslation(finalInput, isFinal = true)
-                    finalizeActiveInference -> {
-                        finalizeActiveInference = false
-                        lastProvisionalResult?.let { presentTranslation(it, isFinal = true) }
-                        lastProvisionalResult = null
-                    }
-                }
+                val next = inferenceRequestScheduler.complete()
+                isProcessing = inferenceRequestScheduler.isActive
+                next?.let(::runTranslation)
             }
         }
     }
@@ -519,13 +514,9 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
         val completedInput = sequenceBuffer.finish()
         lastSpokenWord = ""
         if (completedInput != null) {
-            if (isProcessing) {
-                pendingFinalInput = completedInput
-            } else {
-                runTranslation(completedInput, isFinal = true)
-            }
+            scheduleTranslation(completedInput, isFinal = true)
         } else if (isProcessing) {
-            finalizeActiveInference = true
+            inferenceRequestScheduler.promoteActiveToFinal()
         } else {
             lastProvisionalResult?.let { presentTranslation(it, isFinal = true) }
             lastProvisionalResult = null

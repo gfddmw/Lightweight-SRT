@@ -16,8 +16,8 @@ model_args:
   num_person: 1
   graph_initialization: 'spatial'
 
-# 🚀 核心：加载目前全场最强的 37.13% 模型作为起跑点
-weights: work_dir/recognition/wlasl2000/multistream_aligned_v2/epoch70_model.pt
+# 当前重生成基础模型中 epoch 110 最强（36.23%），不要再误用 35.64% 的 epoch 70。
+weights: work_dir/recognition/wlasl2000/multistream_aligned_v2/epoch110_model.pt
 
 # 数据加载
 feeder: src.student_model.dataset.multi_stream_dataset.MultiStreamSkeletonDataset
@@ -75,7 +75,11 @@ use_aux_loss: true
 aux_loss_weight: 0.1
 
 # 运行参数
+seed: 42
+deterministic: true
+deterministic_warn_only: false
+input_hash_mode: full
 num_worker: 8
-eval_interval: 2                    # 🚀 加快评估频率，因为是精调
+eval_interval: 1
 log_interval: 50
 save_interval: 5

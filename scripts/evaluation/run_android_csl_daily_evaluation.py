@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 from datetime import datetime
 import json
+import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -27,6 +29,7 @@ from scripts.evaluation.android_eval_bundle import (
     select_evaluation_samples,
 )
 from scripts.evaluation.csl_daily_device_metrics import summarize_device_results
+from scripts.evaluation.csl_daily_feature_alignment import summarize_feature_alignment
 
 
 ANDROID_DIR = PROJECT_ROOT / "android"
@@ -84,7 +87,12 @@ def write_evaluation_checkpoint(
     requested_samples: int,
     records: Sequence[dict[str, object]],
     complete: bool,
+    torch_threads: int | None = None,
     video_sequence_mode: str | None = None,
+    video_target_fps: float | None = None,
+    video_pose_interval: int | None = None,
+    video_face_interval: int | None = None,
+    hand_detection_confidence: float | None = None,
 ) -> dict[str, object]:
     successful = [record for record in records if not record.get("error")]
     summary = summarize_device_results(records) if successful else None
@@ -96,11 +104,20 @@ def write_evaluation_checkpoint(
         "split": split,
         "requested_samples": requested_samples,
         "completed_samples": len(records),
+        "torch_threads": torch_threads,
         "summary": summary,
         "records": list(records),
     }
     if mode == "video" and video_sequence_mode is not None:
         payload["video_sequence_mode"] = video_sequence_mode
+    if mode == "video" and video_target_fps is not None:
+        payload["video_target_fps"] = float(video_target_fps)
+    if mode == "video" and video_pose_interval is not None:
+        payload["video_pose_interval"] = int(video_pose_interval)
+    if mode == "video" and video_face_interval is not None:
+        payload["video_face_interval"] = int(video_face_interval)
+    if mode == "video" and hand_detection_confidence is not None:
+        payload["hand_detection_confidence"] = float(hand_detection_confidence)
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix(output.suffix + ".tmp")
     temporary.write_text(
@@ -173,8 +190,9 @@ def build_instrumentation_command(
     serial: str,
     manifest_path: str,
     output_path: str,
+    torch_threads: int | None = None,
 ) -> list[str]:
-    return [
+    command = [
         str(adb),
         "-s",
         serial,
@@ -191,8 +209,11 @@ def build_instrumentation_command(
         "-e",
         "outputPath",
         output_path,
-        TEST_RUNNER,
     ]
+    if torch_threads is not None:
+        command.extend(["-e", "torchThreads", str(torch_threads)])
+    command.append(TEST_RUNNER)
+    return command
 
 
 def build_keep_alive_start_command(*, adb: Path, serial: str) -> list[str]:
@@ -248,6 +269,75 @@ def parse_device_result_json(output: str) -> dict[str, object]:
     if not isinstance(payload, dict):
         raise RuntimeError("device result JSON root must be an object")
     return payload
+
+
+def load_resume_records(
+    output: Path,
+    *,
+    mode: str,
+    split: str,
+    video_sequence_mode: str,
+    samples: Sequence[EvaluationSample],
+    video_target_fps: float | None = None,
+    video_pose_interval: int | None = None,
+    video_face_interval: int | None = None,
+    hand_detection_confidence: float | None = None,
+    torch_threads: int | None = None,
+) -> list[dict[str, object]]:
+    """Load a compatible sequential checkpoint prefix for an interrupted run."""
+    output = Path(output)
+    if not output.is_file():
+        return []
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    if payload.get("schema_version") != 1:
+        raise ValueError("resume checkpoint has an unsupported schema version")
+    if payload.get("mode") != mode:
+        raise ValueError("resume checkpoint mode does not match the requested mode")
+    if payload.get("split") != split:
+        raise ValueError("resume checkpoint split does not match the requested split")
+    if payload.get("requested_samples") != len(samples):
+        raise ValueError("resume checkpoint sample count does not match the dataset selection")
+    if "torch_threads" not in payload:
+        raise ValueError("resume checkpoint is missing Torch thread count")
+    if payload.get("torch_threads") != torch_threads:
+        raise ValueError("resume checkpoint Torch thread count does not match")
+    if mode == "video" and payload.get("video_sequence_mode") != video_sequence_mode:
+        raise ValueError("resume checkpoint video sequence mode does not match")
+    if mode == "video" and video_target_fps is not None and not math.isclose(
+        float(payload.get("video_target_fps", float("nan"))),
+        video_target_fps,
+    ):
+        raise ValueError("resume checkpoint video target FPS does not match")
+    if (
+        mode == "video"
+        and video_pose_interval is not None
+        and payload.get("video_pose_interval") != video_pose_interval
+    ):
+        raise ValueError("resume checkpoint video pose interval does not match")
+    if (
+        mode == "video"
+        and video_face_interval is not None
+        and payload.get("video_face_interval") != video_face_interval
+    ):
+        raise ValueError("resume checkpoint video face interval does not match")
+    if mode == "video" and hand_detection_confidence is not None and not math.isclose(
+        float(payload.get("hand_detection_confidence", float("nan"))),
+        hand_detection_confidence,
+    ):
+        raise ValueError("resume checkpoint hand detection confidence does not match")
+    records = payload.get("records")
+    if not isinstance(records, list) or not all(isinstance(item, dict) for item in records):
+        raise ValueError("resume checkpoint records must be a list of objects")
+    expected_ids = [sample.sample_id for sample in samples]
+    actual_ids = [str(record.get("sample_id", "")) for record in records]
+    if actual_ids != expected_ids[: len(actual_ids)]:
+        raise ValueError("resume checkpoint records are not a prefix of selected samples")
+    return [dict(record) for record in records]
+
+
+def safe_feature_dump_name(sample_id: str) -> str:
+    name = re.sub(r"[^A-Za-z0-9._-]+", "_", sample_id).strip("._")
+    return name or "sample"
 
 
 def _run(
@@ -514,6 +604,34 @@ def _read_private_json(
     return parse_device_result_json(completed.stdout)
 
 
+def _read_private_bytes(
+    adb: Path,
+    serial: str,
+    private_relative_path: str,
+) -> bytes:
+    command = _adb_prefix(adb, serial) + [
+        "exec-out",
+        "run-as",
+        TARGET_PACKAGE,
+        "cat",
+        private_relative_path,
+    ]
+    _log(f"START Retrieve device feature dump: {private_relative_path}")
+    completed = subprocess.run(command, capture_output=True)
+    if completed.returncode != 0:
+        error = completed.stderr.decode("utf-8", errors="replace")
+        raise RuntimeError(
+            f"unable to retrieve device feature dump {private_relative_path}: {error}"
+        )
+    if not completed.stdout:
+        raise RuntimeError(f"device feature dump is empty: {private_relative_path}")
+    _log(
+        f"DONE Retrieve device feature dump: {private_relative_path} "
+        f"({len(completed.stdout)} bytes)"
+    )
+    return completed.stdout
+
+
 def _evaluate_batch(
     *,
     adb: Path,
@@ -523,6 +641,11 @@ def _evaluate_batch(
     mode: str,
     video_target_fps: float,
     video_sequence_mode: str,
+    video_pose_interval: int,
+    video_face_interval: int,
+    hand_detection_confidence: float,
+    torch_threads: int | None,
+    feature_alignment_dir: Path | None,
     samples: Sequence[EvaluationSample],
     keep_device_files: bool,
     instrumentation_timeout_seconds: float | None,
@@ -540,6 +663,10 @@ def _evaluate_batch(
             destination=Path(temporary) / "batch",
             target_fps=video_target_fps,
             video_sequence_mode=video_sequence_mode,
+            pose_interval=video_pose_interval,
+            face_interval=video_face_interval,
+            hand_detection_confidence=hand_detection_confidence,
+            dump_features=feature_alignment_dir is not None,
         )
         _stage_file(
             adb=adb,
@@ -567,6 +694,7 @@ def _evaluate_batch(
             serial=serial,
             manifest_path=f"{absolute_root}/manifest.json",
             output_path=f"{absolute_root}/results.json",
+            torch_threads=torch_threads,
         )
         keep_alive_started = False
 
@@ -604,6 +732,32 @@ def _evaluate_batch(
             _log(
                 f"RESULT batch {batch_index + 1}: received {len(records)} records"
             )
+            if feature_alignment_dir is not None:
+                feature_alignment_dir.mkdir(parents=True, exist_ok=True)
+                for record in records:
+                    sample_id = str(record.get("sample_id", "sample"))
+                    safe_name = safe_feature_dump_name(sample_id)
+                    for kind in ("raw", "model"):
+                        device_field = f"{kind}_feature_dump"
+                        relative = record.get(device_field)
+                        if not relative:
+                            continue
+                        relative_path = str(relative).replace("\\", "/")
+                        if relative_path.startswith("/") or ".." in relative_path.split("/"):
+                            raise RuntimeError(
+                                f"unsafe device feature dump path: {relative_path}"
+                            )
+                        host_path = feature_alignment_dir / f"{safe_name}_{kind}.srtf"
+                        host_path.write_bytes(
+                            _read_private_bytes(
+                                adb,
+                                serial,
+                                f"{private_root}/{relative_path}",
+                            )
+                        )
+                        record[f"android_{kind}_feature_path"] = str(
+                            host_path.resolve()
+                        )
             return records
         except TimeoutError:
             _log(
@@ -649,6 +803,12 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--gradle", type=Path)
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument(
+        "--torch-threads",
+        type=int,
+        choices=(1, 2, 3, 4),
+        help="override PyTorch native inference threads for device benchmarking",
+    )
+    parser.add_argument(
         "--video-target-fps",
         type=float,
         default=15.0,
@@ -665,6 +825,35 @@ def _parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--video-pose-interval",
+        type=int,
+        default=3,
+        help="run pose detection every N sampled frames (default: 3)",
+    )
+    parser.add_argument(
+        "--video-face-interval",
+        type=int,
+        default=5,
+        help="run face detection every N sampled frames (default: 5)",
+    )
+    parser.add_argument(
+        "--hand-detection-confidence",
+        type=float,
+        default=0.5,
+        help=(
+            "HandLandmarker detection, presence, and tracking confidence; "
+            "does not change Pose/Face thresholds (default: 0.5)"
+        ),
+    )
+    parser.add_argument(
+        "--feature-alignment-dir",
+        type=Path,
+        help=(
+            "store raw/model-ready Android SRTF dumps and write a desktop "
+            "alignment report; requires video whole_clip_aligned mode"
+        ),
+    )
+    parser.add_argument(
         "--instrumentation-timeout-seconds",
         type=float,
         default=120.0,
@@ -677,6 +866,11 @@ def _parse_args() -> argparse.Namespace:
         help="attempts before recording a timed-out batch as failed (default: 2)",
     )
     parser.add_argument("--keep-device-files", action="store_true")
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="continue from a compatible incomplete output checkpoint",
+    )
     parser.add_argument(
         "--annotations",
         type=Path,
@@ -706,13 +900,30 @@ def main() -> None:
         raise ValueError("--max-batch-attempts must be positive")
     if not 10.0 <= args.video_target_fps <= 15.0:
         raise ValueError("--video-target-fps must be between 10 and 15")
+    if not 1 <= args.video_pose_interval <= 15:
+        raise ValueError("--video-pose-interval must be between 1 and 15")
+    if not 1 <= args.video_face_interval <= 15:
+        raise ValueError("--video-face-interval must be between 1 and 15")
+    if not 0.1 <= args.hand_detection_confidence <= 0.9:
+        raise ValueError("--hand-detection-confidence must be between 0.1 and 0.9")
+    if args.feature_alignment_dir is not None and (
+        args.mode != "video" or args.video_sequence_mode != "whole_clip_aligned"
+    ):
+        raise ValueError(
+            "--feature-alignment-dir requires --mode video "
+            "--video-sequence-mode whole_clip_aligned"
+        )
     if args.instrumentation_timeout_seconds == 0:
         args.instrumentation_timeout_seconds = None
     _log(
         f"CONFIG mode={args.mode}, split={args.split}, limit={args.limit}, "
         f"batch_size={args.batch_size}, "
+        f"torch_threads={args.torch_threads}, "
         f"video_target_fps={args.video_target_fps}, "
         f"video_sequence_mode={args.video_sequence_mode}, "
+        f"video_pose_interval={args.video_pose_interval}, "
+        f"video_face_interval={args.video_face_interval}, "
+        f"hand_detection_confidence={args.hand_detection_confidence}, "
         f"instrumentation_timeout_seconds={args.instrumentation_timeout_seconds}"
     )
     adb = resolve_adb(explicit=args.adb)
@@ -741,8 +952,30 @@ def main() -> None:
     output = args.output or (
         PROJECT_ROOT / "output" / f"android_{args.mode}_{args.split}_evaluation.json"
     )
-    records: list[dict[str, object]] = []
-    for batch_index, batch in enumerate(chunk_samples(samples, args.batch_size)):
+    records = (
+        load_resume_records(
+            output,
+            mode=args.mode,
+            split=args.split,
+            video_sequence_mode=args.video_sequence_mode,
+            samples=samples,
+            video_target_fps=args.video_target_fps,
+            video_pose_interval=args.video_pose_interval,
+            video_face_interval=args.video_face_interval,
+            hand_detection_confidence=args.hand_detection_confidence,
+            torch_threads=args.torch_threads,
+        )
+        if args.resume
+        else []
+    )
+    if records:
+        _log(f"RESUME loaded {len(records)} completed samples from {output.resolve()}")
+    pending_samples = samples[len(records) :]
+    batch_index_offset = len(records)
+    for local_batch_index, batch in enumerate(
+        chunk_samples(pending_samples, args.batch_size)
+    ):
+        batch_index = batch_index_offset + local_batch_index
         _log(
             f"BATCH {batch_index + 1} start: "
             f"{len(records) + 1}-{len(records) + len(batch)} / {len(samples)}"
@@ -757,6 +990,11 @@ def main() -> None:
                     mode=args.mode,
                     video_target_fps=args.video_target_fps,
                     video_sequence_mode=args.video_sequence_mode,
+                    video_pose_interval=args.video_pose_interval,
+                    video_face_interval=args.video_face_interval,
+                    hand_detection_confidence=args.hand_detection_confidence,
+                    torch_threads=args.torch_threads,
+                    feature_alignment_dir=args.feature_alignment_dir,
                     samples=batch,
                     keep_device_files=args.keep_device_files,
                     instrumentation_timeout_seconds=args.instrumentation_timeout_seconds,
@@ -789,8 +1027,19 @@ def main() -> None:
             requested_samples=len(samples),
             records=records,
             complete=False,
+            torch_threads=args.torch_threads,
             video_sequence_mode=(
                 args.video_sequence_mode if args.mode == "video" else None
+            ),
+            video_target_fps=(args.video_target_fps if args.mode == "video" else None),
+            video_pose_interval=(
+                args.video_pose_interval if args.mode == "video" else None
+            ),
+            video_face_interval=(
+                args.video_face_interval if args.mode == "video" else None
+            ),
+            hand_detection_confidence=(
+                args.hand_detection_confidence if args.mode == "video" else None
             ),
         )
         _log(f"CHECKPOINT written: {output.resolve()}")
@@ -805,12 +1054,52 @@ def main() -> None:
         requested_samples=len(samples),
         records=records,
         complete=True,
+        torch_threads=args.torch_threads,
         video_sequence_mode=(
             args.video_sequence_mode if args.mode == "video" else None
+        ),
+        video_target_fps=(args.video_target_fps if args.mode == "video" else None),
+        video_pose_interval=(
+            args.video_pose_interval if args.mode == "video" else None
+        ),
+        video_face_interval=(
+            args.video_face_interval if args.mode == "video" else None
+        ),
+        hand_detection_confidence=(
+            args.hand_detection_confidence if args.mode == "video" else None
         ),
     )
     _log(f"OUTPUT written: {output.resolve()}")
     print(json.dumps(payload["summary"], ensure_ascii=False, indent=2))
+    if args.feature_alignment_dir is not None:
+        alignment_pairs = []
+        for record in records:
+            raw_path = record.get("android_raw_feature_path")
+            model_path = record.get("android_model_feature_path")
+            if not raw_path or not model_path or record.get("error"):
+                continue
+            offline_path = args.skeleton_dir / f"{record['sample_id']}.npy"
+            if not offline_path.is_file():
+                raise FileNotFoundError(
+                    f"missing desktop feature for alignment: {offline_path}"
+                )
+            alignment_pairs.append(
+                {
+                    "sample_id": record["sample_id"],
+                    "raw": Path(str(raw_path)),
+                    "model": Path(str(model_path)),
+                    "offline": offline_path,
+                }
+            )
+        alignment = summarize_feature_alignment(alignment_pairs)
+        alignment_output = args.feature_alignment_dir / "feature_alignment_summary.json"
+        alignment_temporary = alignment_output.with_suffix(".json.tmp")
+        alignment_temporary.write_text(
+            json.dumps(alignment, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(alignment_temporary, alignment_output)
+        _log(f"FEATURE ALIGNMENT written: {alignment_output.resolve()}")
     _log("EVALUATION complete")
 
 

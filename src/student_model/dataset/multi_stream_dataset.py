@@ -24,7 +24,8 @@ from src.common.transforms.skeleton_transforms import TemporalCropOrPad
 class MultiStreamSkeletonDataset(Dataset):
     def __init__(self, index_path=None, split_json=None, subset='train', data_dir=None, topology=None, label_map_path=None,
                  target_len=64, is_train=True, normalize_wrist=True, in_channels=2,
-                 teacher_logits_dir=None, teacher_feature_dir=None, bones_dir=None, motion_dir=None, **kwargs):
+                 teacher_logits_dir=None, teacher_feature_dir=None, bones_dir=None, motion_dir=None,
+                 temporal_crop_ratio=0.5, **kwargs):
 
         if split_json:
             if not os.path.isabs(split_json):
@@ -61,7 +62,12 @@ class MultiStreamSkeletonDataset(Dataset):
         else:
             self.spatial_transform = None
         
-        self.temporal_transform = TemporalCropOrPad(target_len=target_len, padding_mode='zero', random=is_train)
+        self.temporal_transform = TemporalCropOrPad(
+            target_len=target_len,
+            padding_mode='zero',
+            random=is_train,
+            crop_ratio=temporal_crop_ratio,
+        )
 
     def __len__(self):
         return len(self.sample_ids)

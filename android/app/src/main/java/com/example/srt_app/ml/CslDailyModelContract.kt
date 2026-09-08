@@ -18,7 +18,17 @@ internal fun torchLiteRuntimeCompatibilityError(exportedRuntimeVersion: String?)
 }
 
 internal fun recommendedTorchThreads(availableProcessors: Int): Int {
-    return availableProcessors.coerceAtLeast(1).coerceAtMost(2)
+    return availableProcessors.coerceAtLeast(1).coerceAtMost(4)
+}
+
+internal fun resolveTorchThreads(
+    availableProcessors: Int,
+    requestedThreads: Int?,
+): Int {
+    val available = availableProcessors.coerceAtLeast(1)
+    return requestedThreads
+        ?.coerceIn(1, minOf(4, available))
+        ?: recommendedTorchThreads(available)
 }
 
 internal val CSL_DAILY_DECODER_CONFIG = CtcDecoderConfig(

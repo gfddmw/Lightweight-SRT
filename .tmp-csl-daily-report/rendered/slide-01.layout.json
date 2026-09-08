@@ -1,0 +1,451 @@
+{
+  "schema": "openai.presentation.layout/v4",
+  "unit": "px",
+  "slide": {
+    "aid": "sl/cqx61a",
+    "id": "cqx61a",
+    "slide": 1,
+    "layoutId": "c773de5d-7606-44e2-b30f-0f93759060b9",
+    "layoutName": "Title Slide",
+    "layoutType": "title",
+    "masterLayoutId": "fa51165b-f3b5-4a7d-aa8d-f21e4a6de935",
+    "masterLayoutName": "Master",
+    "backgroundColor": "#FFFFFF",
+    "frame": {
+      "left": 0,
+      "top": 0,
+      "width": 1280,
+      "height": 720
+    }
+  },
+  "theme": {
+    "colorSchemeName": "ChatGPT",
+    "colors": {
+      "accent1": "#156082",
+      "accent2": "#E97132",
+      "accent3": "#196B24",
+      "accent4": "#0F9ED5",
+      "accent5": "#A02B93",
+      "accent6": "#4EA72E",
+      "bg1": "#FFFFFF",
+      "bg2": "#000000",
+      "tx1": "#1F1F1F",
+      "tx2": "#FFFFFF",
+      "dk1": "#000000",
+      "lt1": "#FFFFFF",
+      "dk2": "#0E2841",
+      "lt2": "#E8E8E8",
+      "hlink": "#467886",
+      "folHlink": "#96607D"
+    },
+    "typefaces": [
+      "Microsoft YaHei"
+    ]
+  },
+  "inheritedLayers": [
+    {
+      "scope": "layout",
+      "id": "c773de5d-7606-44e2-b30f-0f93759060b9",
+      "name": "Title Slide",
+      "type": "title",
+      "parentLayoutId": "fa51165b-f3b5-4a7d-aa8d-f21e4a6de935",
+      "elements": []
+    },
+    {
+      "scope": "master",
+      "id": "fa51165b-f3b5-4a7d-aa8d-f21e4a6de935",
+      "name": "Master",
+      "type": "master",
+      "elements": []
+    }
+  ],
+  "elements": [
+    {
+      "order": 1,
+      "kind": "image",
+      "scope": "slide",
+      "aid": "im/zi1gr2t8",
+      "id": "1",
+      "bbox": [
+        654,
+        0,
+        626,
+        720
+      ],
+      "alt": "连续手语骨架识别与移动端推理概念图",
+      "contentType": "image/png",
+      "imageFit": "cover",
+      "asset": {
+        "assetId": "b4ee158e-0423-40b0-b1ed-b28f51e01273",
+        "contentType": "image/png",
+        "byteLength": 1362193
+      }
+    },
+    {
+      "order": 2,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/pova9wnu",
+      "id": "2",
+      "name": "rect-hnqvdb",
+      "bbox": [
+        0,
+        0,
+        730,
+        720
+      ],
+      "geometry": "rect",
+      "fillColor": "#FFFFFF",
+      "lineWidth": 0
+    },
+    {
+      "order": 3,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/onm9gb69",
+      "id": "3",
+      "name": "text-6lpde8",
+      "bbox": [
+        52,
+        48,
+        520,
+        30
+      ],
+      "geometry": "rect",
+      "text": "课题组阶段汇报 · 2026.08.31",
+      "textPreview": "课题组阶段汇报 · 2026.08.31",
+      "resolvedFontSize": 17,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 17,
+        "typeface": "Microsoft YaHei",
+        "color": "#1459B8",
+        "bold": true,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "shrinkText",
+        "autoFitScale": 1,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "课题组阶段汇报 · 2026.08.31"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "课题组阶段汇报 · 2026.08.31",
+          "resolvedTextStyle": {
+            "fontSize": 17,
+            "typeface": "Microsoft YaHei",
+            "color": "#1459B8",
+            "bold": true,
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "课题组阶段汇报 · 2026.08.31",
+              "fontSize": 17,
+              "typeface": "Microsoft YaHei",
+              "color": "#1459B8",
+              "bold": true,
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 4,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/badsb650",
+      "id": "4",
+      "name": "cover-title",
+      "bbox": [
+        52,
+        145,
+        570,
+        180
+      ],
+      "geometry": "rect",
+      "text": "CSL-Daily\n端侧连续手语识别",
+      "textPreview": "CSL-Daily | 端侧连续手语识别",
+      "resolvedFontSize": 68,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 68,
+        "typeface": "Microsoft YaHei",
+        "color": "#0B0D10",
+        "bold": true,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "none",
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 2,
+        "lines": [
+          {
+            "index": 1,
+            "text": "CSL-Daily"
+          },
+          {
+            "index": 2,
+            "text": "端侧连续手语识别"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "CSL-Daily",
+          "resolvedTextStyle": {
+            "fontSize": 68,
+            "typeface": "Microsoft YaHei",
+            "color": "#0B0D10",
+            "bold": true,
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "CSL-Daily",
+              "fontSize": 68,
+              "typeface": "Microsoft YaHei",
+              "color": "#0B0D10",
+              "bold": true,
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        },
+        {
+          "index": 2,
+          "text": "端侧连续手语识别",
+          "resolvedTextStyle": {
+            "fontSize": 68,
+            "typeface": "Microsoft YaHei",
+            "color": "#0B0D10",
+            "bold": true,
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "端侧连续手语识别",
+              "fontSize": 68,
+              "typeface": "Microsoft YaHei",
+              "color": "#0B0D10",
+              "bold": true,
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 5,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/qp4bi1of",
+      "id": "5",
+      "name": "text-zkfjdp",
+      "bbox": [
+        55,
+        365,
+        545,
+        96
+      ],
+      "geometry": "rect",
+      "text": "从 77 点骨架模型到 Android 全链路：\n结构、复杂度、精度与当前瓶颈",
+      "textPreview": "从 77 点骨架模型到 Android 全链路： | 结构、复杂度、精度与当前瓶颈",
+      "resolvedFontSize": 28,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 28,
+        "typeface": "Microsoft YaHei",
+        "color": "#5D6673",
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "none",
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 2,
+        "lines": [
+          {
+            "index": 1,
+            "text": "从 77 点骨架模型到 Android 全链路："
+          },
+          {
+            "index": 2,
+            "text": "结构、复杂度、精度与当前瓶颈"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "从 77 点骨架模型到 Android 全链路：",
+          "resolvedTextStyle": {
+            "fontSize": 28,
+            "typeface": "Microsoft YaHei",
+            "color": "#5D6673",
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "从 77 点骨架模型到 Android 全链路：",
+              "fontSize": 28,
+              "typeface": "Microsoft YaHei",
+              "color": "#5D6673",
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        },
+        {
+          "index": 2,
+          "text": "结构、复杂度、精度与当前瓶颈",
+          "resolvedTextStyle": {
+            "fontSize": 28,
+            "typeface": "Microsoft YaHei",
+            "color": "#5D6673",
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "结构、复杂度、精度与当前瓶颈",
+              "fontSize": 28,
+              "typeface": "Microsoft YaHei",
+              "color": "#5D6673",
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 6,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/dcvadgn6",
+      "id": "6",
+      "name": "rect-vr2spj",
+      "bbox": [
+        55,
+        515,
+        470,
+        5
+      ],
+      "geometry": "rect",
+      "fillColor": "#3D8DFF",
+      "lineWidth": 0
+    },
+    {
+      "order": 7,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/cbmtkb6l",
+      "id": "7",
+      "name": "text-02u9z4",
+      "bbox": [
+        55,
+        548,
+        535,
+        72
+      ],
+      "geometry": "rect",
+      "text": "核心判断：模型已可部署，但主要矛盾已转向前端特征质量与实时性。",
+      "textPreview": "核心判断：模型已可部署，但主要矛盾已转向前端特征质量与实时性。",
+      "resolvedFontSize": 22,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 22,
+        "typeface": "Microsoft YaHei",
+        "color": "#1459B8",
+        "bold": true,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "shrinkText",
+        "autoFitScale": 1,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 2,
+        "lines": [
+          {
+            "index": 1,
+            "text": "核心判断：模型已可部署，但主要矛盾已转向前端特"
+          },
+          {
+            "index": 2,
+            "text": "征质量与实时性。"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "核心判断：模型已可部署，但主要矛盾已转向前端特征质量与实时性。",
+          "resolvedTextStyle": {
+            "fontSize": 22,
+            "typeface": "Microsoft YaHei",
+            "color": "#1459B8",
+            "bold": true,
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "核心判断：模型已可部署，但主要矛盾已转向前端特征质量与实时性。",
+              "fontSize": 22,
+              "typeface": "Microsoft YaHei",
+              "color": "#1459B8",
+              "bold": true,
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    }
+  ],
+  "composeRuns": []
+}

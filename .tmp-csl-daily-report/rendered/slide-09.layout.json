@@ -1,0 +1,978 @@
+{
+  "schema": "openai.presentation.layout/v4",
+  "unit": "px",
+  "slide": {
+    "aid": "sl/zi4fvu",
+    "id": "zi4fvu",
+    "slide": 9,
+    "layoutId": "c773de5d-7606-44e2-b30f-0f93759060b9",
+    "layoutName": "Title Slide",
+    "layoutType": "title",
+    "masterLayoutId": "fa51165b-f3b5-4a7d-aa8d-f21e4a6de935",
+    "masterLayoutName": "Master",
+    "backgroundColor": "#FFFFFF",
+    "frame": {
+      "left": 0,
+      "top": 0,
+      "width": 1280,
+      "height": 720
+    }
+  },
+  "theme": {
+    "colorSchemeName": "ChatGPT",
+    "colors": {
+      "accent1": "#156082",
+      "accent2": "#E97132",
+      "accent3": "#196B24",
+      "accent4": "#0F9ED5",
+      "accent5": "#A02B93",
+      "accent6": "#4EA72E",
+      "bg1": "#FFFFFF",
+      "bg2": "#000000",
+      "tx1": "#1F1F1F",
+      "tx2": "#FFFFFF",
+      "dk1": "#000000",
+      "lt1": "#FFFFFF",
+      "dk2": "#0E2841",
+      "lt2": "#E8E8E8",
+      "hlink": "#467886",
+      "folHlink": "#96607D"
+    },
+    "typefaces": [
+      "Microsoft YaHei"
+    ]
+  },
+  "inheritedLayers": [
+    {
+      "scope": "layout",
+      "id": "c773de5d-7606-44e2-b30f-0f93759060b9",
+      "name": "Title Slide",
+      "type": "title",
+      "parentLayoutId": "fa51165b-f3b5-4a7d-aa8d-f21e4a6de935",
+      "elements": []
+    },
+    {
+      "scope": "master",
+      "id": "fa51165b-f3b5-4a7d-aa8d-f21e4a6de935",
+      "name": "Master",
+      "type": "master",
+      "elements": []
+    }
+  ],
+  "elements": [
+    {
+      "order": 1,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/4zm18ry1",
+      "id": "1",
+      "name": "text-fftv4e",
+      "bbox": [
+        44,
+        25,
+        500,
+        24
+      ],
+      "geometry": "rect",
+      "text": "CSL-DAILY · DEVELOPMENT REVIEW",
+      "textPreview": "CSL-DAILY · DEVELOPMENT REVIEW",
+      "resolvedFontSize": 12,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 14,
+        "typeface": "Microsoft YaHei",
+        "color": "#1459B8",
+        "bold": true,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "shrinkText",
+        "autoFitScale": 0.86,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "CSL-DAILY · DEVELOPMENT REVIEW"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "CSL-DAILY · DEVELOPMENT REVIEW",
+          "resolvedTextStyle": {
+            "fontSize": 14,
+            "typeface": "Microsoft YaHei",
+            "color": "#1459B8",
+            "bold": true,
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "CSL-DAILY · DEVELOPMENT REVIEW",
+              "fontSize": 14,
+              "typeface": "Microsoft YaHei",
+              "color": "#1459B8",
+              "bold": true,
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 2,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/3ydkfmhg",
+      "id": "2",
+      "name": "slide-9-title",
+      "bbox": [
+        44,
+        55,
+        1160,
+        64
+      ],
+      "geometry": "rect",
+      "text": "方法来源（一）：骨架建模与弱对齐学习",
+      "textPreview": "方法来源（一）：骨架建模与弱对齐学习",
+      "resolvedFontSize": 43,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 43,
+        "typeface": "Microsoft YaHei",
+        "color": "#0B0D10",
+        "bold": true,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "shrinkText",
+        "autoFitScale": 1,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "方法来源（一）：骨架建模与弱对齐学习"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "方法来源（一）：骨架建模与弱对齐学习",
+          "resolvedTextStyle": {
+            "fontSize": 43,
+            "typeface": "Microsoft YaHei",
+            "color": "#0B0D10",
+            "bold": true,
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "方法来源（一）：骨架建模与弱对齐学习",
+              "fontSize": 43,
+              "typeface": "Microsoft YaHei",
+              "color": "#0B0D10",
+              "bold": true,
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 3,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/2x4j6hgv",
+      "id": "3",
+      "name": "rect-uaxax7",
+      "bbox": [
+        44,
+        126,
+        1192,
+        1
+      ],
+      "geometry": "rect",
+      "fillColor": "#B8BCC4",
+      "lineWidth": 0
+    },
+    {
+      "order": 4,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/hwv2dcza",
+      "id": "4",
+      "name": "text-ha07jx",
+      "bbox": [
+        1183,
+        677,
+        52,
+        18
+      ],
+      "geometry": "rect",
+      "text": "09",
+      "textPreview": "09",
+      "resolvedFontSize": 7,
+      "resolvedTextStyle": {
+        "anchor": 3,
+        "fontSize": 12,
+        "typeface": "Microsoft YaHei",
+        "color": "#5D6673",
+        "alignment": "right",
+        "verticalAlignment": "bottom",
+        "autoFit": "shrinkText",
+        "autoFitScale": 0.58,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "09"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "09",
+          "resolvedTextStyle": {
+            "fontSize": 12,
+            "typeface": "Microsoft YaHei",
+            "color": "#5D6673",
+            "alignment": "right"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "09",
+              "fontSize": 12,
+              "typeface": "Microsoft YaHei",
+              "color": "#5D6673",
+              "alignment": "right"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 5,
+      "kind": "table",
+      "scope": "slide",
+      "aid": "tb/1sv2dwvy",
+      "id": "5",
+      "bbox": [
+        44,
+        165,
+        1192,
+        445
+      ],
+      "text": "项目方法 | 在当前模型中的作用 | 参考论文 | 本项目改动\nST-GCN | 在骨架图上联合建模空间连接与时间运动 | Yan et al., AAAI 2018 | 针对手、身体、脸分别建图\nJoint / Bone / Motion 多流 | 组合一阶坐标、二阶骨向量和帧间运动 | Shi et al., CVPR 2019 | 从两流扩展为三流并拼接\nCTC | 无需逐帧标注，自动枚举视频与 gloss 的对齐路径 | Graves et al., ICML 2006 | 2005 类输出 + blank\nAuxiliary CTC / 对齐约束 | 加强中间视觉特征的可分性，缓解弱监督过拟合 | VAC, ICCV 2021 | 训练期辅助头，部署时移除\nC2ST 路径 | 用跨模态上下文和条件序列转导增强时序对齐 | Zhang et al., ICCV 2023 | 实现训练 sidecar；默认部署仍用 CTC",
+      "textPreview": "项目方法 | 在当前模型中的作用 | 参考论文 | 本项目改动 | ST-GCN | 在骨架图上联合建模空间连接与时间运动 | Yan et al., AAAI 2018 | 针对手、身体、脸分别建图 | Joint / Bone / Motion 多流 | 组合一阶坐标、...",
+      "rows": 6,
+      "cols": 4,
+      "cells": [
+        {
+          "index": 1,
+          "row": 1,
+          "column": 1,
+          "bbox": [
+            44,
+            165,
+            245,
+            74.17
+          ],
+          "text": "项目方法",
+          "textPreview": "项目方法",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "项目方法",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "项目方法"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "row": 1,
+          "column": 2,
+          "bbox": [
+            289,
+            165,
+            350,
+            74.17
+          ],
+          "text": "在当前模型中的作用",
+          "textPreview": "在当前模型中的作用",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "在当前模型中的作用",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "在当前模型中的作用"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "row": 1,
+          "column": 3,
+          "bbox": [
+            639,
+            165,
+            220,
+            74.17
+          ],
+          "text": "参考论文",
+          "textPreview": "参考论文",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "参考论文",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "参考论文"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "row": 1,
+          "column": 4,
+          "bbox": [
+            859,
+            165,
+            377,
+            74.17
+          ],
+          "text": "本项目改动",
+          "textPreview": "本项目改动",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "本项目改动",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "本项目改动"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "row": 2,
+          "column": 1,
+          "bbox": [
+            44,
+            239.17,
+            245,
+            74.17
+          ],
+          "text": "ST-GCN",
+          "textPreview": "ST-GCN",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "ST-GCN",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "ST-GCN"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 6,
+          "row": 2,
+          "column": 2,
+          "bbox": [
+            289,
+            239.17,
+            350,
+            74.17
+          ],
+          "text": "在骨架图上联合建模空间连接与时间运动",
+          "textPreview": "在骨架图上联合建模空间连接与时间运动",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "在骨架图上联合建模空间连接与时间运动",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "在骨架图上联合建模空间连接与时间运动"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 7,
+          "row": 2,
+          "column": 3,
+          "bbox": [
+            639,
+            239.17,
+            220,
+            74.17
+          ],
+          "text": "Yan et al., AAAI 2018",
+          "textPreview": "Yan et al., AAAI 2018",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Yan et al., AAAI 2018",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Yan et al., AAAI 2018"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 8,
+          "row": 2,
+          "column": 4,
+          "bbox": [
+            859,
+            239.17,
+            377,
+            74.17
+          ],
+          "text": "针对手、身体、脸分别建图",
+          "textPreview": "针对手、身体、脸分别建图",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "针对手、身体、脸分别建图",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "针对手、身体、脸分别建图"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 9,
+          "row": 3,
+          "column": 1,
+          "bbox": [
+            44,
+            313.33,
+            245,
+            74.17
+          ],
+          "text": "Joint / Bone / Motion 多流",
+          "textPreview": "Joint / Bone / Motion 多流",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Joint / Bone / Motion 多流",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Joint / Bone / Motion 多流"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 10,
+          "row": 3,
+          "column": 2,
+          "bbox": [
+            289,
+            313.33,
+            350,
+            74.17
+          ],
+          "text": "组合一阶坐标、二阶骨向量和帧间运动",
+          "textPreview": "组合一阶坐标、二阶骨向量和帧间运动",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "组合一阶坐标、二阶骨向量和帧间运动",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "组合一阶坐标、二阶骨向量和帧间运动"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 11,
+          "row": 3,
+          "column": 3,
+          "bbox": [
+            639,
+            313.33,
+            220,
+            74.17
+          ],
+          "text": "Shi et al., CVPR 2019",
+          "textPreview": "Shi et al., CVPR 2019",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Shi et al., CVPR 2019",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Shi et al., CVPR 2019"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 12,
+          "row": 3,
+          "column": 4,
+          "bbox": [
+            859,
+            313.33,
+            377,
+            74.17
+          ],
+          "text": "从两流扩展为三流并拼接",
+          "textPreview": "从两流扩展为三流并拼接",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "从两流扩展为三流并拼接",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "从两流扩展为三流并拼接"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 13,
+          "row": 4,
+          "column": 1,
+          "bbox": [
+            44,
+            387.5,
+            245,
+            74.17
+          ],
+          "text": "CTC",
+          "textPreview": "CTC",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "CTC",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "CTC"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 14,
+          "row": 4,
+          "column": 2,
+          "bbox": [
+            289,
+            387.5,
+            350,
+            74.17
+          ],
+          "text": "无需逐帧标注，自动枚举视频与 gloss 的对齐路径",
+          "textPreview": "无需逐帧标注，自动枚举视频与 gloss 的对齐路径",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "无需逐帧标注，自动枚举视频与 gloss 的对齐路径",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "无需逐帧标注，自动枚举视频与 gloss 的对齐路径"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 15,
+          "row": 4,
+          "column": 3,
+          "bbox": [
+            639,
+            387.5,
+            220,
+            74.17
+          ],
+          "text": "Graves et al., ICML 2006",
+          "textPreview": "Graves et al., ICML 2006",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Graves et al., ICML 2006",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Graves et al., ICML 2006"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 16,
+          "row": 4,
+          "column": 4,
+          "bbox": [
+            859,
+            387.5,
+            377,
+            74.17
+          ],
+          "text": "2005 类输出 + blank",
+          "textPreview": "2005 类输出 + blank",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "2005 类输出 + blank",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "2005 类输出 + blank"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 17,
+          "row": 5,
+          "column": 1,
+          "bbox": [
+            44,
+            461.67,
+            245,
+            74.17
+          ],
+          "text": "Auxiliary CTC / 对齐约束",
+          "textPreview": "Auxiliary CTC / 对齐约束",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Auxiliary CTC / 对齐约束",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Auxiliary CTC / 对齐约束"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 18,
+          "row": 5,
+          "column": 2,
+          "bbox": [
+            289,
+            461.67,
+            350,
+            74.17
+          ],
+          "text": "加强中间视觉特征的可分性，缓解弱监督过拟合",
+          "textPreview": "加强中间视觉特征的可分性，缓解弱监督过拟合",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "加强中间视觉特征的可分性，缓解弱监督过拟合",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "加强中间视觉特征的可分性，缓解弱监督过拟合"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 19,
+          "row": 5,
+          "column": 3,
+          "bbox": [
+            639,
+            461.67,
+            220,
+            74.17
+          ],
+          "text": "VAC, ICCV 2021",
+          "textPreview": "VAC, ICCV 2021",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "VAC, ICCV 2021",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "VAC, ICCV 2021"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 20,
+          "row": 5,
+          "column": 4,
+          "bbox": [
+            859,
+            461.67,
+            377,
+            74.17
+          ],
+          "text": "训练期辅助头，部署时移除",
+          "textPreview": "训练期辅助头，部署时移除",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "训练期辅助头，部署时移除",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "训练期辅助头，部署时移除"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 21,
+          "row": 6,
+          "column": 1,
+          "bbox": [
+            44,
+            535.83,
+            245,
+            74.17
+          ],
+          "text": "C2ST 路径",
+          "textPreview": "C2ST 路径",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "C2ST 路径",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "C2ST 路径"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 22,
+          "row": 6,
+          "column": 2,
+          "bbox": [
+            289,
+            535.83,
+            350,
+            74.17
+          ],
+          "text": "用跨模态上下文和条件序列转导增强时序对齐",
+          "textPreview": "用跨模态上下文和条件序列转导增强时序对齐",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "用跨模态上下文和条件序列转导增强时序对齐",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "用跨模态上下文和条件序列转导增强时序对齐"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 23,
+          "row": 6,
+          "column": 3,
+          "bbox": [
+            639,
+            535.83,
+            220,
+            74.17
+          ],
+          "text": "Zhang et al., ICCV 2023",
+          "textPreview": "Zhang et al., ICCV 2023",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Zhang et al., ICCV 2023",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Zhang et al., ICCV 2023"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 24,
+          "row": 6,
+          "column": 4,
+          "bbox": [
+            859,
+            535.83,
+            377,
+            74.17
+          ],
+          "text": "实现训练 sidecar；默认部署仍用 CTC",
+          "textPreview": "实现训练 sidecar；默认部署仍用 CTC",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "实现训练 sidecar；默认部署仍用 CTC",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "实现训练 sidecar；默认部署仍用 CTC"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "order": 6,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/fud0b2hk",
+      "id": "6",
+      "name": "text-ut5krx",
+      "bbox": [
+        44,
+        628,
+        1100,
+        34
+      ],
+      "geometry": "rect",
+      "text": "原则：借鉴论文的训练约束与关系建模，不照搬其大骨干，保持端侧可部署。",
+      "textPreview": "原则：借鉴论文的训练约束与关系建模，不照搬其大骨干，保持端侧可部署。",
+      "resolvedFontSize": 20,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 20,
+        "typeface": "Microsoft YaHei",
+        "color": "#1459B8",
+        "bold": true,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "shrinkText",
+        "autoFitScale": 1,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "原则：借鉴论文的训练约束与关系建模，不照搬其大骨干，保持端侧可部署。"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "原则：借鉴论文的训练约束与关系建模，不照搬其大骨干，保持端侧可部署。",
+          "resolvedTextStyle": {
+            "fontSize": 20,
+            "typeface": "Microsoft YaHei",
+            "color": "#1459B8",
+            "bold": true,
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "原则：借鉴论文的训练约束与关系建模，不照搬其大骨干，保持端侧可部署。",
+              "fontSize": 20,
+              "typeface": "Microsoft YaHei",
+              "color": "#1459B8",
+              "bold": true,
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    }
+  ],
+  "composeRuns": []
+}

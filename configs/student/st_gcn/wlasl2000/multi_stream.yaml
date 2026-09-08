@@ -66,6 +66,10 @@ use_aux_loss: true
 aux_loss_weight: 0.2
 
 # 运行参数
+seed: 42
+deterministic: true
+deterministic_warn_only: false
+input_hash_mode: full
 num_worker: 8
 eval_interval: 5
 log_interval: 100

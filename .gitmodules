@@ -1,0 +1,6 @@
+[submodule "src/teacher_model/CoSign"]
+	path = src/teacher_model/CoSign
+	url = https://github.com/VIPL-SLP/MSLR_ICCV2025.git
+[submodule "src/teacher_model/CorrNet_Plus"]
+	path = src/teacher_model/CorrNet_Plus
+	url = https://github.com/hulianyuyy/CorrNet_Plus.git

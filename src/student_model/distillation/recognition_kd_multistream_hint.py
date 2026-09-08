@@ -135,6 +135,7 @@ class REC_MULTISTREAM_KD_HINT_Processor(Processor):
         hit_top_k = [l in rank[i, -k:] for i, l in enumerate(self.label)]
         accuracy = sum(hit_top_k) * 1.0 / len(hit_top_k)
         self.io.print_log('\tTop{}: {:.2f}%'.format(k, 100 * accuracy))
+        return accuracy
 
     def _parse_batch(self, batch):
         """
@@ -201,6 +202,26 @@ class REC_MULTISTREAM_KD_HINT_Processor(Processor):
         pooled_feature = feature.mean(dim=(2, 3, 4))
         
         return logits, pooled_feature, branch_logits
+
+    def _forward_for_evaluation(self, data_input, require_features=False):
+        """Use the cheap classification path unless HINT features are needed."""
+        if require_features:
+            return self._extract_student_features(data_input)
+
+        if isinstance(data_input, dict):
+            model_kwargs = {
+                key: value.float().to(self.dev)
+                for key, value in data_input.items()
+            }
+            output = self.model(**model_kwargs)
+        else:
+            output = self.model(data_input.float().to(self.dev))
+
+        if isinstance(output, tuple):
+            logits, branch_logits = output
+        else:
+            logits, branch_logits = output, None
+        return logits, None, branch_logits
 
     def _get_dynamic_alpha(self):
         progress = float(self.meta_info['epoch']) / max(float(self.arg.num_epoch), 1.0)
@@ -353,7 +374,10 @@ class REC_MULTISTREAM_KD_HINT_Processor(Processor):
                 t_feats = t_feats.float().to(self.dev)
 
             with torch.no_grad():
-                s_logits, s_feats, b_logits = self._extract_student_features(data_input)
+                s_logits, s_feats, b_logits = self._forward_for_evaluation(
+                    data_input,
+                    require_features=t_feats is not None,
+                )
                 
                 if evaluation:
                     loss, _, _, _, _, _ = self._compute_total_loss(
@@ -369,8 +393,13 @@ class REC_MULTISTREAM_KD_HINT_Processor(Processor):
             self.label = np.concatenate(label_frag)
             self.epoch_info['mean_loss'] = np.mean(loss_value)
             self.show_epoch_info()
+            metrics = {}
             for k in self.arg.show_topk:
-                self.show_topk(k)
+                accuracy = self.show_topk(k)
+                self.epoch_info['top{}'.format(k)] = accuracy
+                metrics['top{}'.format(k)] = accuracy
+            return metrics
+        return {}
 
     @staticmethod
     def get_parser(add_help=False):

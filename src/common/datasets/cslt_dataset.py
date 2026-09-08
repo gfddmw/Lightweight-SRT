@@ -32,6 +32,16 @@ class CSLTDataset(data_utl.Dataset):
                  in_channels=3,
                  cache_limit=2048,
                  num_prefetch_threads=4,
+                 teacher_features_dir=None,
+                 teacher_logits_dir=None,
+                 skeleton_dir=None,
+                 hand42_skeleton_dir=None,
+                 expected_num_points=None,
+                 load_teacher=True,
+                 load_teacher_features=None,
+                 load_teacher_logits=None,
+                 teacher_num_classes=2001,
+                 transform=None,
                  **kwargs):
         super().__init__()
         
@@ -51,6 +61,46 @@ class CSLTDataset(data_utl.Dataset):
         self.sample_ids = [vid for vid, meta in self.global_index.items() if meta.get('subset') == subset]
         self.subset = subset
         self.in_channels = in_channels
+        self.load_teacher = bool(load_teacher)
+        self.load_teacher_features = (
+            self.load_teacher
+            if load_teacher_features is None
+            else bool(load_teacher_features)
+        )
+        self.load_teacher_logits = (
+            self.load_teacher
+            if load_teacher_logits is None
+            else bool(load_teacher_logits)
+        )
+        self.teacher_num_classes = int(teacher_num_classes)
+        if self.teacher_num_classes <= 0:
+            raise ValueError("teacher_num_classes must be positive")
+        self.transform = transform
+        self.teacher_features_dir = (
+            Path(teacher_features_dir).resolve() if teacher_features_dir else None
+        )
+        self.teacher_logits_dir = (
+            Path(teacher_logits_dir).resolve() if teacher_logits_dir else None
+        )
+        if skeleton_dir:
+            skeleton_dir = Path(skeleton_dir)
+            if not skeleton_dir.is_absolute():
+                skeleton_dir = PROJECT_ROOT / skeleton_dir
+            self.skeleton_dir = skeleton_dir.resolve()
+        else:
+            self.skeleton_dir = None
+        if hand42_skeleton_dir:
+            hand42_skeleton_dir = Path(hand42_skeleton_dir)
+            if not hand42_skeleton_dir.is_absolute():
+                hand42_skeleton_dir = PROJECT_ROOT / hand42_skeleton_dir
+            self.hand42_skeleton_dir = hand42_skeleton_dir.resolve()
+        else:
+            self.hand42_skeleton_dir = None
+        self.expected_num_points = (
+            int(expected_num_points) if expected_num_points is not None else None
+        )
+        if self.expected_num_points is not None and self.expected_num_points <= 0:
+            raise ValueError("expected_num_points must be positive")
         
         # 高效缓存与后台预加载配置 (懒加载以确保 pickle 安全，适配 Windows 上的 PyTorch DataLoader 多进程环境)
         self.cache = {}
@@ -98,8 +148,45 @@ class CSLTDataset(data_utl.Dataset):
         meta = self.global_index[vid_id]
         
         # 1. 加载骨架多流数据（形状为 [T, 42, 9]）
-        skeleton_path = meta['skeleton']
+        skeleton_path = (
+            self.skeleton_dir / f"{vid_id}.npy"
+            if self.skeleton_dir is not None
+            else meta['skeleton']
+        )
         skeleton_data = self._load_npy(skeleton_path) # [T, 42, 9]
+        if skeleton_data.ndim != 3:
+            raise ValueError(
+                f"Invalid skeleton rank for {vid_id}: expected [T,V,9], "
+                f"got {skeleton_data.shape}"
+            )
+        if skeleton_data.shape[2] != 9:
+            raise ValueError(
+                f"Invalid skeleton channels for {vid_id}: expected 9, "
+                f"got {skeleton_data.shape[2]}"
+            )
+        if (
+            self.expected_num_points is not None
+            and skeleton_data.shape[1] != self.expected_num_points
+        ):
+            raise ValueError(
+                f"Invalid skeleton points for {vid_id}: expected "
+                f"{self.expected_num_points}, got {skeleton_data.shape[1]}"
+            )
+        if self.hand42_skeleton_dir is not None:
+            if skeleton_data.shape[1] != 77:
+                raise ValueError(
+                    "hand42 overlay requires a 77-point destination skeleton"
+                )
+            hand42_path = self.hand42_skeleton_dir / f"{vid_id}.npy"
+            hand42_data = self._load_npy(hand42_path)
+            expected_hand_shape = (skeleton_data.shape[0], 42, 9)
+            if hand42_data.shape != expected_hand_shape:
+                raise ValueError(
+                    f"Invalid hand42 overlay shape for {vid_id}: expected "
+                    f"{expected_hand_shape}, got {hand42_data.shape}"
+                )
+            skeleton_data = np.array(skeleton_data, copy=True)
+            skeleton_data[:, 9:51, :] = hand42_data
         
         # 分离多流数据并转置为 [C, T, V] = [3, T, 42]
         # 注意：使用 np.array 进行内存复制，确保 mmap 数据从底层完全拷贝至内存，不再依赖文件句柄
@@ -114,8 +201,44 @@ class CSLTDataset(data_utl.Dataset):
             motion = motion[:2]
             
         # 2. 加载强教师特征与 logits 监督信号
-        teacher_feat = np.array(self._load_npy(meta['teacher_feat'])) # [T_t, 1024]
-        teacher_logits = np.array(self._load_npy(meta['teacher_logits'])) # [T_t, 2001]
+        teacher_feat = np.zeros((0, 1024), dtype=np.float32)
+        teacher_logits = np.zeros(
+            (0, self.teacher_num_classes), dtype=np.float32
+        )
+        if self.load_teacher_features:
+            teacher_feat_path = (
+                self.teacher_features_dir / f"{vid_id}.npy"
+                if self.teacher_features_dir is not None
+                else meta['teacher_feat']
+            )
+            teacher_feat = np.array(self._load_npy(teacher_feat_path))
+            if teacher_feat.ndim != 2 or teacher_feat.shape[1] != 1024:
+                raise ValueError(
+                    f"Invalid teacher feature shape for {vid_id}: "
+                    f"{teacher_feat.shape}"
+                )
+        if self.load_teacher_logits:
+            teacher_logits_path = (
+                self.teacher_logits_dir / f"{vid_id}.npy"
+                if self.teacher_logits_dir is not None
+                else meta['teacher_logits']
+            )
+            teacher_logits = np.array(self._load_npy(teacher_logits_path))
+            if (
+                teacher_logits.ndim != 2
+                or teacher_logits.shape[1] != self.teacher_num_classes
+            ):
+                raise ValueError(
+                    f"Invalid teacher logit shape for {vid_id}: "
+                    f"{teacher_logits.shape}"
+                )
+        if self.load_teacher_features and self.load_teacher_logits:
+            if teacher_feat.shape[0] != teacher_logits.shape[0]:
+                raise ValueError(
+                    f"Teacher feature/logit lengths differ for {vid_id}: "
+                    f"{teacher_feat.shape[0]} != {teacher_logits.shape[0]}"
+                )
+        teacher_length = max(teacher_feat.shape[0], teacher_logits.shape[0])
         
         # 3. 获取词与字符 IDs 标注
         gloss_ids = meta['gloss_ids']
@@ -129,6 +252,8 @@ class CSLTDataset(data_utl.Dataset):
             "motion": torch.from_numpy(motion),
             "teacher_feat": torch.from_numpy(teacher_feat),
             "teacher_logits": torch.from_numpy(teacher_logits),
+            "teacher_num_classes": self.teacher_num_classes,
+            "teacher_length": teacher_length,
             "gloss_ids": torch.tensor(gloss_ids, dtype=torch.long),
             "sentence_ids_word": torch.tensor(sentence_ids_word, dtype=torch.long),
             "sentence_ids_char": torch.tensor(sentence_ids_char, dtype=torch.long),
@@ -174,7 +299,7 @@ class CSLTDataset(data_utl.Dataset):
         # 2. 读取当前样本（优先从缓存读取）
         with self.cache_lock:
             if vid_id in self.cache:
-                return self.cache[vid_id]
+                return self._apply_transform(self.cache[vid_id])
                 
         # 3. 若缓存未命中，执行同步磁盘载入并顺便写入缓存
         sample_data = self._load_sample(idx)
@@ -182,7 +307,15 @@ class CSLTDataset(data_utl.Dataset):
             if vid_id not in self.cache:
                 self.cache[vid_id] = sample_data
                 self.cache_keys.append(vid_id)
-        return sample_data
+        return self._apply_transform(sample_data)
+
+    def _apply_transform(self, sample):
+        if self.transform is None:
+            return sample
+        private_sample = dict(sample)
+        for key in ("joints", "bones", "motion"):
+            private_sample[key] = sample[key].clone()
+        return self.transform(private_sample)
 
 
 def cslt_collate_fn(batch):
@@ -192,24 +325,49 @@ def cslt_collate_fn(batch):
     """
     input_lengths = []
     teacher_lengths = []
+    teacher_feature_lengths = []
+    teacher_logit_lengths = []
     gloss_lengths = []
     word_lengths = []
     char_lengths = []
     
     for item in batch:
         input_lengths.append(item['joints'].shape[1]) # T
-        teacher_lengths.append(item['teacher_feat'].shape[0]) # T_t
+        teacher_feature_lengths.append(item['teacher_feat'].shape[0])
+        teacher_logit_lengths.append(item['teacher_logits'].shape[0])
+        teacher_lengths.append(
+            item.get(
+                'teacher_length',
+                max(
+                    item['teacher_feat'].shape[0],
+                    item['teacher_logits'].shape[0],
+                ),
+            )
+        )
         gloss_lengths.append(len(item['gloss_ids']))
         word_lengths.append(len(item['sentence_ids_word']))
         char_lengths.append(len(item['sentence_ids_char']))
         
     max_T = max(input_lengths)
-    max_T_t = max(teacher_lengths)
+    max_T_teacher_features = max(teacher_feature_lengths)
+    max_T_teacher_logits = max(teacher_logit_lengths)
     max_G = max(gloss_lengths)
     max_W = max(word_lengths)
     max_C = max(char_lengths)
     
     batch_size = len(batch)
+    teacher_num_classes = int(
+        batch[0].get(
+            "teacher_num_classes",
+            batch[0]["teacher_logits"].shape[-1],
+        )
+    )
+    if any(
+        int(item.get("teacher_num_classes", item["teacher_logits"].shape[-1]))
+        != teacher_num_classes
+        for item in batch
+    ):
+        raise ValueError("All samples in a batch must share teacher_num_classes")
     V = batch[0]['joints'].shape[2] # 42 关节数
     C = batch[0]['joints'].shape[0] # 通道数
     
@@ -218,8 +376,16 @@ def cslt_collate_fn(batch):
     padded_bones = torch.zeros(batch_size, C, max_T, V)
     padded_motion = torch.zeros(batch_size, C, max_T, V)
     
-    padded_teacher_feats = torch.zeros(batch_size, max_T_t, 1024)
-    padded_teacher_logits = torch.zeros(batch_size, max_T_t, 2001)
+    padded_teacher_feats = torch.zeros(
+        batch_size,
+        max_T_teacher_features,
+        1024,
+    )
+    padded_teacher_logits = torch.zeros(
+        batch_size,
+        max_T_teacher_logits,
+        teacher_num_classes,
+    )
     
     # 2. 用 ID 0 (<PAD>) 填充文本和 Gloss 标记序列
     padded_gloss_ids = torch.zeros(batch_size, max_G, dtype=torch.long)
@@ -237,9 +403,10 @@ def cslt_collate_fn(batch):
         padded_motion[i, :, :t, :] = item['motion']
         
         # 填充教师层
-        t_t = teacher_lengths[i]
-        padded_teacher_feats[i, :t_t, :] = item['teacher_feat']
-        padded_teacher_logits[i, :t_t, :] = item['teacher_logits']
+        t_teacher_features = teacher_feature_lengths[i]
+        t_teacher_logits = teacher_logit_lengths[i]
+        padded_teacher_feats[i, :t_teacher_features, :] = item['teacher_feat']
+        padded_teacher_logits[i, :t_teacher_logits, :] = item['teacher_logits']
         
         # 填充文本映射
         padded_gloss_ids[i, :gloss_lengths[i]] = item['gloss_ids']

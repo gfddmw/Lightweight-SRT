@@ -136,4 +136,59 @@ def summarize_device_results(records: Sequence[Mapping[str, object]]) -> dict[st
             stage_summaries[stage] = _distribution(values)
     if stage_summaries:
         summary["pipeline_stage_ms"] = stage_summaries
+    real_time_factors = [
+        float(record["latency_ms"]) / float(record["video_duration_ms"])
+        for record in successful
+        if record.get("latency_ms") is not None
+        and record.get("video_duration_ms") is not None
+        and float(record["video_duration_ms"]) > 0
+    ]
+    if real_time_factors:
+        summary["real_time_factor"] = _distribution(real_time_factors)
+    task_fields = {
+        "hand_landmarker": "hand_landmarker_frames",
+        "pose_landmarker": "pose_landmarker_frames",
+        "face_landmarker": "face_landmarker_frames",
+    }
+    task_summaries: dict[str, dict[str, float]] = {}
+    for task, field in task_fields.items():
+        values = [
+            float(record[field])
+            for record in successful
+            if record.get(field) is not None
+        ]
+        if values:
+            task_summaries[task] = _distribution(values)
+    if task_summaries:
+        summary["pipeline_task_frames"] = task_summaries
+    observation_fields = {
+        "left_hand": "left_hand_detected_frames",
+        "right_hand": "right_hand_detected_frames",
+        "two_hands": "two_hands_detected_frames",
+        "handedness_conflict": "handedness_conflict_frames",
+    }
+    observation_summaries: dict[str, dict[str, float]] = {}
+    for observation, field in observation_fields.items():
+        values = [
+            float(record[field])
+            for record in successful
+            if record.get(field) is not None
+        ]
+        if values:
+            observation_summaries[observation] = _distribution(values)
+    if observation_summaries:
+        summary["hand_observation_frames"] = observation_summaries
+    observation_rate_summaries: dict[str, dict[str, float]] = {}
+    for observation, field in observation_fields.items():
+        values = [
+            float(record[field]) / float(record["hand_landmarker_frames"])
+            for record in successful
+            if record.get(field) is not None
+            and record.get("hand_landmarker_frames") is not None
+            and float(record["hand_landmarker_frames"]) > 0
+        ]
+        if values:
+            observation_rate_summaries[observation] = _distribution(values)
+    if observation_rate_summaries:
+        summary["hand_observation_rate"] = observation_rate_summaries
     return summary

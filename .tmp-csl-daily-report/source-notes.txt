@@ -1,0 +1,38 @@
+CSL-Daily development-stage group meeting deck — source ledger
+
+Project evidence
+- data/csl_daily/vocabularies/global_index.json — split sizes and frame-length statistics.
+- src/student_model/architecture/four_part_stgcn.py — four-part/three-stream encoder structure.
+- src/student_model/architecture/st_gcn.py — ten ST-GCN blocks and temporal strides.
+- src/student_model/architecture/cslt_model.py — legacy and Lite-TCN adapters, CTC head.
+- work_dir/KD_accuracy_recovery_20260730/distilled_decoder_search/independent_recheck_metrics.json — calibrated hand42 dev result.
+- work_dir/holistic77_d3_residual_phase1_seed42_20260802/best_dev_metrics.json — deployed source greedy dev result.
+- android/app/src/main/assets/csl_daily_holistic77_residual020_v1.ptl.manifest.json — deployed model size, decoder, validated dev metrics.
+- work_dir/*/best_dev_metrics.json — method ablations and development trend.
+- output/android_video_endpoint_optimized_full_test.json — partial full-device evaluation and timing breakdown.
+- output/diagnosis_features_test10.json, diagnosis_video_sparse_test10.json, diagnosis_video_endpoint_test10.json — controlled 10-sample diagnostics.
+- docs/android-csl-daily-evaluation.md — Android evaluation protocol.
+
+Complexity measurement
+- Local PyTorch 2.7.1 + THOP; B=1, input T=128, holistic77 [1,3,128,77,1].
+- Exact parameter count is sum(model.parameters()).
+- THOP MAC count covers module-level convolution/linear operations; custom graph einsum is not fully counted.
+- FLOPs in deck use the explicit convention 1 MAC ~= 2 FLOPs.
+
+Primary papers / official sources
+- CSL-Daily / SignBT (CVPR 2021): https://openaccess.thecvf.com/content/CVPR2021/html/Zhou_Improving_Sign_Language_Translation_With_Monolingual_Data_by_Sign_Back-Translation_CVPR_2021_paper.html
+- ST-GCN (AAAI 2018): https://ojs.aaai.org/index.php/aaai/article/view/12328
+- 2s-AGCN (CVPR 2019): https://openaccess.thecvf.com/content_CVPR_2019/html/Shi_Two-Stream_Adaptive_Graph_Convolutional_Networks_for_Skeleton-Based_Action_Recognition_CVPR_2019_paper.html
+- CTC (ICML 2006): https://mlanthology.org/icml/2006/graves2006icml-connectionist/
+- VAC (ICCV 2021): https://openaccess.thecvf.com/content/ICCV2021/html/Min_Visual_Alignment_Constraint_for_Continuous_Sign_Language_Recognition_ICCV_2021_paper.html
+- CorrNet (CVPR 2023): https://openaccess.thecvf.com/content/CVPR2023/html/Hu_Continuous_Sign_Language_Recognition_With_Correlation_Network_CVPR_2023_paper.html
+- CorrNet+ (2024): https://arxiv.org/abs/2404.11111
+- HyperSign (AAAI 2026): https://ojs.aaai.org/index.php/AAAI/article/view/42440
+- C2ST (ICCV 2023): https://openaccess.thecvf.com/content/ICCV2023/papers/Zhang_C2ST_Cross-Modal_Contextualized_Sequence_Transduction_for_Continuous_Sign_Language_Recognition_ICCV_2023_paper.pdf
+- Knowledge distillation (2015): https://doi.org/10.48550/arXiv.1503.02531
+- Sequence-level KD (EMNLP 2016): https://aclanthology.org/D16-1139/
+- Model soups (ICML 2022): https://mlanthology.org/icml/2022/wortsman2022icml-model/
+- MediaPipe Holistic (Google Research, 2020): https://research.google/blog/mediapipe-holistic-simultaneous-face-hand-and-pose-prediction-on-device/
+
+Generated visual
+- csl-daily-hero.png — generated with the built-in image generation tool for this deck; no external asset.

@@ -1,0 +1,296 @@
+{
+  "schema_version": 1,
+  "complete": true,
+  "device": "10AFC42P0A001X0",
+  "mode": "video",
+  "split": "test",
+  "requested_samples": 10,
+  "completed_samples": 10,
+  "summary": {
+    "total_samples": 10,
+    "successful_samples": 8,
+    "failed_samples": 2,
+    "failure_rate": 0.2,
+    "reference_tokens": 44,
+    "substitutions": 10,
+    "deletions": 13,
+    "insertions": 0,
+    "wer": 0.5227272727272727,
+    "evaluated_exact_sentence_accuracy": 0.0,
+    "overall_exact_sentence_accuracy": 0.0,
+    "latency_ms": {
+      "mean": 13044.25,
+      "p50": 12084.0,
+      "p95": 19644.45,
+      "min": 7373.0,
+      "max": 19964.0
+    },
+    "pipeline_stage_ms": {
+      "video_decode": {
+        "mean": 5016.375,
+        "p50": 4655.0,
+        "p95": 8052.449999999999,
+        "min": 2680.0,
+        "max": 8729.0
+      },
+      "hand_landmarker": {
+        "mean": 5401.75,
+        "p50": 4930.5,
+        "p95": 7958.599999999999,
+        "min": 3151.0,
+        "max": 8093.0
+      },
+      "pose_landmarker": {
+        "mean": 929.875,
+        "p50": 812.0,
+        "p95": 1413.05,
+        "min": 578.0,
+        "max": 1468.0
+      },
+      "face_landmarker": {
+        "mean": 506.25,
+        "p50": 429.5,
+        "p95": 751.6999999999999,
+        "min": 308.0,
+        "max": 786.0
+      },
+      "resampling": {
+        "mean": 4.875,
+        "p50": 4.0,
+        "p95": 8.599999999999998,
+        "min": 3.0,
+        "max": 10.0
+      },
+      "endpoint_detection": {
+        "mean": 0.0,
+        "p50": 0.0,
+        "p95": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      }
+    }
+  },
+  "records": [
+    {
+      "error": "no valid sequence reached the model; check hand detection and minimum frame count",
+      "prediction": "",
+      "reference": "他 今天 年龄 4",
+      "sample_id": "S000020_P0004_T00",
+      "token_ids": []
+    },
+    {
+      "confidence": 0.37414342,
+      "decoded_frames": 92,
+      "dropped_short_segments": 3,
+      "endpoint_detection_ms": 0,
+      "face_landmarker_ms": 308,
+      "hand_detected_frames": 31,
+      "hand_landmarker_ms": 3151,
+      "inference_ms": 402,
+      "latency_ms": 7373,
+      "pose_landmarker_ms": 578,
+      "prediction": "我",
+      "preprocessing_ms": 6970,
+      "reference": "今天 星期 多少",
+      "resampling_ms": 3,
+      "sample_id": "S000040_P0008_T00",
+      "sampled_frames": 46,
+      "segment_count": 1,
+      "token_ids": [
+        4
+      ],
+      "video_decode_ms": 2680
+    },
+    {
+      "confidence": 0.44088218,
+      "decoded_frames": 127,
+      "dropped_short_segments": 3,
+      "endpoint_detection_ms": 0,
+      "face_landmarker_ms": 445,
+      "hand_detected_frames": 44,
+      "hand_landmarker_ms": 4879,
+      "inference_ms": 898,
+      "latency_ms": 11030,
+      "pose_landmarker_ms": 829,
+      "prediction": "今天 我 想",
+      "preprocessing_ms": 10132,
+      "reference": "今天 我 想 面",
+      "resampling_ms": 4,
+      "sample_id": "S000054_P0008_T00",
+      "sampled_frames": 64,
+      "segment_count": 1,
+      "token_ids": [
+        28,
+        4,
+        20
+      ],
+      "video_decode_ms": 3669
+    },
+    {
+      "confidence": 0.26792023,
+      "decoded_frames": 134,
+      "dropped_short_segments": 2,
+      "endpoint_detection_ms": 0,
+      "face_landmarker_ms": 370,
+      "hand_detected_frames": 36,
+      "hand_landmarker_ms": 4614,
+      "inference_ms": 614,
+      "latency_ms": 11578,
+      "pose_landmarker_ms": 678,
+      "prediction": "你",
+      "preprocessing_ms": 10964,
+      "reference": "你 小 张 什么 时间 认识",
+      "resampling_ms": 3,
+      "sample_id": "S000153_P0000_T00",
+      "sampled_frames": 67,
+      "segment_count": 1,
+      "token_ids": [
+        6
+      ],
+      "video_decode_ms": 4966
+    },
+    {
+      "confidence": 0.28491756,
+      "decoded_frames": 209,
+      "dropped_short_segments": 2,
+      "endpoint_detection_ms": 0,
+      "face_landmarker_ms": 688,
+      "hand_detected_frames": 52,
+      "hand_landmarker_ms": 7709,
+      "inference_ms": 1013,
+      "latency_ms": 19964,
+      "pose_landmarker_ms": 1311,
+      "prediction": "他 我 要 买 椅子 他 去",
+      "preprocessing_ms": 18951,
+      "reference": "超市 我 要 买 椅子 你 去",
+      "resampling_ms": 6,
+      "sample_id": "S000185_P0004_T00",
+      "sampled_frames": 105,
+      "segment_count": 1,
+      "token_ids": [
+        5,
+        4,
+        13,
+        35,
+        760,
+        5,
+        19
+      ],
+      "video_decode_ms": 8729
+    },
+    {
+      "confidence": 0.43676484,
+      "decoded_frames": 215,
+      "dropped_short_segments": 1,
+      "endpoint_detection_ms": 0,
+      "face_landmarker_ms": 786,
+      "hand_detected_frames": 80,
+      "hand_landmarker_ms": 8093,
+      "inference_ms": 1417,
+      "latency_ms": 19051,
+      "pose_landmarker_ms": 1468,
+      "prediction": "我 我 买 你 他",
+      "preprocessing_ms": 17634,
+      "reference": "超市 我 要 买 椅子 你 去",
+      "resampling_ms": 10,
+      "sample_id": "S000185_P0008_T00",
+      "sampled_frames": 108,
+      "segment_count": 1,
+      "token_ids": [
+        4,
+        4,
+        35,
+        6,
+        5
+      ],
+      "video_decode_ms": 6796
+    },
+    {
+      "error": "no valid sequence reached the model; check hand detection and minimum frame count",
+      "prediction": "",
+      "reference": "下午 他们 要 做 什么",
+      "sample_id": "S000195_P0004_T00",
+      "token_ids": []
+    },
+    {
+      "confidence": 0.2771814,
+      "decoded_frames": 145,
+      "dropped_short_segments": 5,
+      "endpoint_detection_ms": 0,
+      "face_landmarker_ms": 646,
+      "hand_detected_frames": 60,
+      "hand_landmarker_ms": 5955,
+      "inference_ms": 783,
+      "latency_ms": 13197,
+      "pose_landmarker_ms": 1112,
+      "prediction": "他 想 什么 时间 买",
+      "preprocessing_ms": 12413,
+      "reference": "椅子 他们 想 什么 时间 去 买",
+      "resampling_ms": 6,
+      "sample_id": "S000196_P0008_T00",
+      "sampled_frames": 73,
+      "segment_count": 1,
+      "token_ids": [
+        5,
+        20,
+        22,
+        30,
+        35
+      ],
+      "video_decode_ms": 4344
+    },
+    {
+      "confidence": 0.39678586,
+      "decoded_frames": 138,
+      "dropped_short_segments": 1,
+      "endpoint_detection_ms": 0,
+      "face_landmarker_ms": 414,
+      "hand_detected_frames": 39,
+      "hand_landmarker_ms": 4982,
+      "inference_ms": 792,
+      "latency_ms": 12590,
+      "pose_landmarker_ms": 795,
+      "prediction": "我 每天 早 旅游 旅游",
+      "preprocessing_ms": 11798,
+      "reference": "我 每天 早 6 起床",
+      "resampling_ms": 4,
+      "sample_id": "S000201_P0000_T00",
+      "sampled_frames": 69,
+      "segment_count": 1,
+      "token_ids": [
+        4,
+        96,
+        78,
+        98,
+        98
+      ],
+      "video_decode_ms": 5242
+    },
+    {
+      "confidence": 0.2700786,
+      "decoded_frames": 94,
+      "dropped_short_segments": 2,
+      "endpoint_detection_ms": 0,
+      "face_landmarker_ms": 393,
+      "hand_detected_frames": 34,
+      "hand_landmarker_ms": 3831,
+      "inference_ms": 679,
+      "latency_ms": 9571,
+      "pose_landmarker_ms": 668,
+      "prediction": "他 我 拿 多",
+      "preprocessing_ms": 8892,
+      "reference": "他 每天 来 累 多",
+      "resampling_ms": 3,
+      "sample_id": "S000213_P0004_T00",
+      "sampled_frames": 47,
+      "segment_count": 1,
+      "token_ids": [
+        5,
+        4,
+        102,
+        10
+      ],
+      "video_decode_ms": 3705
+    }
+  ]
+}

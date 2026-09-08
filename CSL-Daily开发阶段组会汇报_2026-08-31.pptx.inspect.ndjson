@@ -1,0 +1,298 @@
+{"kind":"deck","id":"pr/ut2hkf","name":"Deck"}
+{"kind":"layout","layoutId":"fa51165b-f3b5-4a7d-aa8d-f21e4a6de935","name":"Master","type":"master"}
+{"kind":"layout","layoutId":"c773de5d-7606-44e2-b30f-0f93759060b9","name":"Title Slide","type":"title"}
+{"kind":"slide","id":"sl/cqx61a","slide":1,"title":"课题组阶段汇报 · 2026.08.31","textShapes":4}
+{"kind":"shape","id":"sh/pova9wnu","slide":1,"name":"rect-hnqvdb","bbox":[0,0,730,720]}
+{"kind":"textbox","id":"sh/onm9gb69","slide":1,"name":"text-6lpde8","text":"课题组阶段汇报 · 2026.08.31","textPreview":"课题组阶段汇报 · 2026.08.31","textChars":20,"textLines":1,"bbox":[52,48,520,30]}
+{"kind":"textbox","id":"sh/badsb650","slide":1,"name":"cover-title","text":"CSL-Daily\n端侧连续手语识别","textPreview":"CSL-Daily | 端侧连续手语识别","textChars":18,"textLines":2,"bbox":[52,145,570,180]}
+{"kind":"textbox","id":"sh/qp4bi1of","slide":1,"name":"text-zkfjdp","text":"从 77 点骨架模型到 Android 全链路：\n结构、复杂度、精度与当前瓶颈","textPreview":"从 77 点骨架模型到 Android 全链路： | 结构、复杂度、精度与当前瓶颈","textChars":39,"textLines":2,"bbox":[55,365,545,96]}
+{"kind":"shape","id":"sh/dcvadgn6","slide":1,"name":"rect-vr2spj","bbox":[55,515,470,5]}
+{"kind":"textbox","id":"sh/cbmtkb6l","slide":1,"name":"text-02u9z4","text":"核心判断：模型已可部署，但主要矛盾已转向前端特征质量与实时性。","textPreview":"核心判断：模型已可部署，但主要矛盾已转向前端特征质量与实时性。","textChars":31,"textLines":1,"bbox":[55,548,535,72]}
+{"kind":"image","id":"im/zi1gr2t8","slide":1,"name":"","alt":"连续手语骨架识别与移动端推理概念图","bbox":[654,0,626,720]}
+{"kind":"notes","id":"nt/cqx61a","slide":1,"text":"开场先给结论：当前不是‘模型还不能跑’，而是‘模型能跑，但端侧前端把精度与速度都拉低了’。\n\n[Sources]\n- AI-generated deck illustration: csl-daily-hero.png"}
+{"kind":"slide","id":"sl/yd1snp","slide":2,"title":"CSL-DAILY · DEVELOPMENT REVIEW","textShapes":14}
+{"kind":"textbox","id":"sh/nedcve5s","slide":2,"name":"text-wqbt3e","text":"CSL-DAILY · DEVELOPMENT REVIEW","textPreview":"CSL-DAILY · DEVELOPMENT REVIEW","textChars":30,"textLines":1,"bbox":[44,25,500,24]}
+{"kind":"textbox","id":"sh/8fmdojmd","slide":2,"name":"slide-2-title","text":"当前阶段：能部署、未达实时、全量评测尚未闭环","textPreview":"当前阶段：能部署、未达实时、全量评测尚未闭环","textChars":22,"textLines":1,"bbox":[44,55,1160,64]}
+{"kind":"shape","id":"sh/9gvuxony","slide":2,"name":"rect-01dcpa","bbox":[44,126,1192,1]}
+{"kind":"textbox","id":"sh/y9kbi94b","slide":2,"name":"text-vv2kwy","text":"02","textPreview":"02","textChars":2,"textLines":1,"bbox":[1183,677,52,18]}
+{"kind":"shape","id":"sh/zatcre5g","slide":2,"name":"rect-v6lse6","bbox":[44,174,366,300]}
+{"kind":"shape","id":"sh/0b2dkjm1","slide":2,"name":"rect-o3zih5","bbox":[44,174,8,300]}
+{"kind":"textbox","id":"sh/lcvutonm","slide":2,"name":"text-u8misu","text":"19.68M","textPreview":"19.68M","textChars":6,"textLines":1,"bbox":[72,198,318,66]}
+{"kind":"textbox","id":"sh/qlkbe94z","slide":2,"name":"text-naxuh0","text":"已部署模型参数量","textPreview":"已部署模型参数量","textChars":8,"textLines":1,"bbox":[72,275,318,34]}
+{"kind":"textbox","id":"sh/bmtcnu5k","slide":2,"name":"text-6cf4k9","text":"PTL 文件 79.09 MB；77 点 Holistic + 三流四部位 ST-GCN。","textPreview":"PTL 文件 79.09 MB；77 点 Holistic + 三流四部位 ST-GCN。","textChars":45,"textLines":1,"bbox":[72,314,318,146]}
+{"kind":"shape","id":"sh/bq18f2xg","slide":2,"name":"rect-uqooeu","bbox":[457,174,366,300]}
+{"kind":"shape","id":"sh/qps76xgv","slide":2,"name":"rect-nvagrf","bbox":[457,174,8,300]}
+{"kind":"textbox","id":"sh/dcjqhsf6","slide":2,"name":"text-xvcvo8","text":"38.70%","textPreview":"38.70%","textChars":6,"textLines":1,"bbox":[485,198,318,66]}
+{"kind":"textbox","id":"sh/crap8ny1","slide":2,"name":"text-u8txhj","text":"最佳已验证 Dev WER","textPreview":"最佳已验证 Dev WER","textChars":13,"textLines":1,"bbox":[485,275,318,34]}
+{"kind":"textbox","id":"sh/ze18j2xc","slide":2,"name":"text-ysbg40","text":"Holistic77 残差迁移模型 + CTC prefix beam；尚无正式 Test WER。","textPreview":"Holistic77 残差迁移模型 + CTC prefix beam；尚无正式 Test WER。","textChars":50,"textLines":1,"bbox":[485,314,318,146]}
+{"kind":"shape","id":"sh/yds7axgr","slide":2,"name":"rect-5x6a0e","bbox":[870,174,366,300]}
+{"kind":"shape","id":"sh/lgjqlcfi","slide":2,"name":"rect-339asb","bbox":[870,174,8,300]}
+{"kind":"textbox","id":"sh/0fapc7yx","slide":2,"name":"text-j9d190","text":"2.86×","textPreview":"2.86×","textChars":5,"textLines":1,"bbox":[898,198,318,66]}
+{"kind":"textbox","id":"sh/fiho7ih8","slide":2,"name":"text-z6rc4z","text":"端侧实时因子 RTF","textPreview":"端侧实时因子 RTF","textChars":10,"textLines":1,"bbox":[898,275,318,34]}
+{"kind":"textbox","id":"sh/eho7ydgn","slide":2,"name":"text-32795y","text":"280 条部分测试：平均 17.95 s/视频；RTF≤1 才达到实时。","textPreview":"280 条部分测试：平均 17.95 s/视频；RTF≤1 才达到实时。","textChars":36,"textLines":1,"bbox":[898,314,318,146]}
+{"kind":"textbox","id":"sh/idwb6l0b","slide":2,"name":"text-pnnblb","text":"阶段性结论","textPreview":"阶段性结论","textChars":5,"textLines":1,"bbox":[44,512,190,34]}
+{"kind":"textbox","id":"sh/je5sfqhw","slide":2,"name":"text-96obxo","text":"① 固定骨架特征可以较好识别；② 原视频链路的手部检测、解码与端点切分引入显著误差；③ 下一阶段应先修复前端与评测协议，再继续堆叠模型结构。","textPreview":"① 固定骨架特征可以较好识别；② 原视频链路的手部检测、解码与端点切分引入显著误差；③ 下一阶段应先修复前端与评测协议，再继续堆叠模型结构。","textChars":70,"textLines":1,"bbox":[244,505,950,86]}
+{"kind":"notes","id":"nt/yd1snp","slide":2,"text":"三句话带走：已部署；精度差距主要来自端侧前端；最新轻量化结构没有带来精度收益。\n\n[Sources]\n- android/app/src/main/assets/csl_daily_holistic77_residual020_v1.ptl.manifest.json\n- output/android_video_endpoint_optimized_full_test.json\n- work_dir/holistic77_lite_tcn384_seed42_20260830/best_dev_metrics.json"}
+{"kind":"slide","id":"sl/8z7bkd","slide":3,"title":"CSL-DAILY · DEVELOPMENT REVIEW","textShapes":16}
+{"kind":"textbox","id":"sh/ulgvid03","slide":3,"name":"text-jljp0g","text":"CSL-DAILY · DEVELOPMENT REVIEW","textPreview":"CSL-DAILY · DEVELOPMENT REVIEW","textChars":30,"textLines":1,"bbox":[44,25,500,24]}
+{"kind":"textbox","id":"sh/h8redsju","slide":3,"name":"slide-3-title","text":"汇报口径：当前核心任务是视频到 gloss 序列的连续识别","textPreview":"汇报口径：当前核心任务是视频到 gloss 序列的连续识别","textChars":29,"textLines":1,"bbox":[44,55,1160,64]}
+{"kind":"shape","id":"sh/g7ixkni9","slide":3,"name":"rect-e3k76s","bbox":[44,126,1192,1]}
+{"kind":"textbox","id":"sh/7ipw7y1s","slide":3,"name":"text-c25557","text":"03","textPreview":"03","textChars":2,"textLines":1,"bbox":[1183,677,52,18]}
+{"kind":"textbox","id":"sh/6hgvet07","slide":3,"name":"text-q54h6a","text":"CSL-Daily 数据规模","textPreview":"CSL-Daily 数据规模","textChars":14,"textLines":1,"bbox":[44,160,360,36]}
+{"kind":"shape","id":"sh/tk7e98ji","slide":3,"name":"rect-gn9rhq","bbox":[44,212,248,190]}
+{"kind":"shape","id":"sh/8jydg3id","slide":3,"name":"rect-3vu2rm","bbox":[44,212,8,190]}
+{"kind":"textbox","id":"sh/retwj2hw","slide":3,"name":"text-hqyc6x","text":"18,401","textPreview":"18,401","textChars":6,"textLines":1,"bbox":[72,236,200,66]}
+{"kind":"textbox","id":"sh/qd0fqx0b","slide":3,"name":"text-oy354j","text":"Train","textPreview":"Train","textChars":5,"textLines":1,"bbox":[72,313,200,34]}
+{"kind":"textbox","id":"sh/4vitkj6h","slide":3,"name":"text-w8z1uz","text":"平均 118.8 帧","textPreview":"平均 118.8 帧","textChars":10,"textLines":1,"bbox":[72,352,200,36]}
+{"kind":"shape","id":"sh/pwraton2","slide":3,"name":"rect-csb220","bbox":[315,212,248,190]}
+{"kind":"shape","id":"sh/2t0bi9ob","slide":3,"name":"rect-lg3pu3","bbox":[315,212,8,190]}
+{"kind":"textbox","id":"sh/3u9srepw","slide":3,"name":"text-f8y35a","text":"1,077","textPreview":"1,077","textChars":5,"textLines":1,"bbox":[343,236,200,66]}
+{"kind":"textbox","id":"sh/grytgz6l","slide":3,"name":"text-7m255i","text":"Dev","textPreview":"Dev","textChars":3,"textLines":1,"bbox":[343,313,200,34]}
+{"kind":"textbox","id":"sh/hsrap476","slide":3,"name":"text-bivmnd","text":"平均 122.5 帧","textPreview":"平均 122.5 帧","textChars":10,"textLines":1,"bbox":[343,352,200,36]}
+{"kind":"shape","id":"sh/upgre9of","slide":3,"name":"rect-qzq6rq","bbox":[586,212,248,190]}
+{"kind":"shape","id":"sh/fqpsnup0","slide":3,"name":"rect-s7ke41","bbox":[586,212,8,190]}
+{"kind":"textbox","id":"sh/sny9cz69","slide":3,"name":"text-pygjos","text":"1,176","textPreview":"1,176","textChars":5,"textLines":1,"bbox":[614,236,200,66]}
+{"kind":"textbox","id":"sh/to7al47u","slide":3,"name":"text-xz1hut","text":"Test","textPreview":"Test","textChars":4,"textLines":1,"bbox":[614,313,200,34]}
+{"kind":"textbox","id":"sh/9kzq9gzi","slide":3,"name":"text-mmhcqf","text":"平均 127.8 帧","textPreview":"平均 127.8 帧","textChars":10,"textLines":1,"bbox":[614,352,200,36]}
+{"kind":"shape","id":"sh/8jqpgvyd","slide":3,"name":"rect-yaw0ss","bbox":[875,160,361,400]}
+{"kind":"textbox","id":"sh/nih87qhs","slide":3,"name":"text-dcef85","text":"指标边界","textPreview":"指标边界","textChars":4,"textLines":1,"bbox":[906,190,300,40]}
+{"kind":"textbox","id":"sh/mh87elg7","slide":3,"name":"text-ax487f","text":"WER = (替换 + 删除 + 插入) / 参考词数\n\nBLEU-4、ROUGE-L 用于衡量输出序列重合度，但不能替代 WER。\n\n本阶段报告的是 CSLR（gloss 识别），不是完整中文句子翻译。","textPreview":"WER = (替换 + 删除 + 插入) / 参考词数 |  | BLEU-4、ROUGE-L 用于衡量输出序列重合度，但不能替代 WER。 |  | 本阶段报告的是 CSLR（gloss 识别），不是完整中文句子翻译。","textChars":102,"textLines":5,"bbox":[906,249,295,250]}
+{"kind":"textbox","id":"sh/lgfq5gzm","slide":3,"name":"text-9xz0xc","text":"所有最优结果必须注明：split、解码器、是否端侧、是否完整测试。","textPreview":"所有最优结果必须注明：split、解码器、是否端侧、是否完整测试。","textChars":33,"textLines":1,"bbox":[44,478,790,70]}
+{"kind":"notes","id":"nt/8z7bkd","slide":3,"text":"强调避免指标混用：电脑端 Dev、Android Test 子集、固定特征和原视频不能直接排在同一榜单。\n\n[Sources]\n- data/csl_daily/vocabularies/global_index.json\n- https://openaccess.thecvf.com/content/CVPR2021/html/Zhou_Improving_Sign_Language_Translation_With_Monolingual_Data_by_Sign_Back-Translation_CVPR_2021_paper.html"}
+{"kind":"slide","id":"sl/m76j5m","slide":4,"title":"CSL-DAILY · DEVELOPMENT REVIEW","textShapes":20}
+{"kind":"textbox","id":"sh/0natgz6x","slide":4,"name":"text-wxjdj7","text":"CSL-DAILY · DEVELOPMENT REVIEW","textPreview":"CSL-DAILY · DEVELOPMENT REVIEW","textChars":30,"textLines":1,"bbox":[44,25,500,24]}
+{"kind":"textbox","id":"sh/fm1s7u5s","slide":4,"name":"slide-4-title","text":"端到端结构：前端感知与识别模型是两条不同的误差链","textPreview":"端到端结构：前端感知与识别模型是两条不同的误差链","textChars":24,"textLines":1,"bbox":[44,55,1160,64]}
+{"kind":"shape","id":"sh/el8bepo7","slide":4,"name":"rect-8yszrc","bbox":[44,126,1192,1]}
+{"kind":"textbox","id":"sh/9sjad4nu","slide":4,"name":"text-8o0mnz","text":"04","textPreview":"04","textChars":2,"textLines":1,"bbox":[1183,677,52,18]}
+{"kind":"shape","id":"sh/oratkj69","slide":4,"name":"rect-5wbcs4","bbox":[196,282,27,32]}
+{"kind":"shape","id":"sh/nq1sbe5o","slide":4,"name":"rect-ws21px","bbox":[375,282,27,32]}
+{"kind":"shape","id":"sh/mpsbi9o3","slide":4,"name":"rect-a4ugt9","bbox":[554,282,27,32]}
+{"kind":"shape","id":"sh/5wza1kna","slide":4,"name":"rect-9w1401","bbox":[733,282,27,32]}
+{"kind":"shape","id":"sh/4vq98f65","slide":4,"name":"rect-3z6iwm","bbox":[912,282,27,32]}
+{"kind":"shape","id":"sh/yl8fy9g3","slide":4,"name":"rect-43po66","bbox":[1091,282,27,32]}
+{"kind":"shape","id":"sh/z6hg7eho","slide":4,"name":"rect-jqk4yd","bbox":[44,214,142,176]}
+{"kind":"textbox","id":"sh/07qx0zy9","slide":4,"name":"text-udkgyh","text":"原始视频","textPreview":"原始视频","textChars":4,"textLines":1,"bbox":[54,234,122,38]}
+{"kind":"textbox","id":"sh/l8jy94zu","slide":4,"name":"text-1ctifn","text":"15 FPS\n硬件解码抽帧","textPreview":"15 FPS | 硬件解码抽帧","textChars":13,"textLines":2,"bbox":[54,285,122,90]}
+{"kind":"shape","id":"sh/m9sf29gf","slide":4,"name":"rect-j826vh","bbox":[223,214,142,176]}
+{"kind":"textbox","id":"sh/na1gbeh0","slide":4,"name":"text-3nsgrh","text":"MediaPipe\nHolistic","textPreview":"MediaPipe | Holistic","textChars":18,"textLines":2,"bbox":[233,234,122,38]}
+{"kind":"textbox","id":"sh/8bax4jyl","slide":4,"name":"text-ke7704","text":"Hands / Pose /\nFace 分频","textPreview":"Hands / Pose / | Face 分频","textChars":22,"textLines":2,"bbox":[233,285,122,90]}
+{"kind":"shape","id":"sh/9cjydozq","slide":4,"name":"rect-17rk2q","bbox":[402,214,142,176]}
+{"kind":"textbox","id":"sh/adsz6tgb","slide":4,"name":"text-qz0d6l","text":"77 点骨架","textPreview":"77 点骨架","textChars":6,"textLines":1,"bbox":[412,234,122,38]}
+{"kind":"textbox","id":"sh/ve1gfyhw","slide":4,"name":"text-z1i4u4","text":"body 9\nhands 42\nface 26","textPreview":"body 9 | hands 42 | face 26","textChars":23,"textLines":3,"bbox":[412,285,122,90]}
+{"kind":"shape","id":"sh/7ilwnyd4","slide":4,"name":"rect-237hzn","bbox":[581,214,142,176]}
+{"kind":"textbox","id":"sh/6hcfutwj","slide":4,"name":"text-04fxab","text":"三种输入","textPreview":"三种输入","textChars":4,"textLines":1,"bbox":[591,234,122,38]}
+{"kind":"textbox","id":"sh/t43epova","slide":4,"name":"text-zvuoix","text":"joints\nbones\nmotion","textPreview":"joints | bones | motion","textChars":19,"textLines":3,"bbox":[591,285,122,90]}
+{"kind":"shape","id":"sh/sjuxw3ep","slide":4,"name":"rect-c49q8o","bbox":[760,214,142,176]}
+{"kind":"textbox","id":"sh/je1wjed8","slide":4,"name":"text-tuvuvy","text":"ST-GCN","textPreview":"ST-GCN","textChars":6,"textLines":1,"bbox":[770,234,122,38]}
+{"kind":"textbox","id":"sh/idsfq9wn","slide":4,"name":"text-9mx8v2","text":"3 流 × 4 部位\n时序下采样 ×4","textPreview":"3 流 × 4 部位 | 时序下采样 ×4","textChars":19,"textLines":2,"bbox":[770,285,122,90]}
+{"kind":"shape","id":"sh/5g3elovy","slide":4,"name":"rect-eby967","bbox":[939,214,142,176]}
+{"kind":"textbox","id":"sh/kfuxsjed","slide":4,"name":"text-z7qj9a","text":"时序 + CTC","textPreview":"时序 + CTC","textChars":8,"textLines":1,"bbox":[949,234,122,38]}
+{"kind":"textbox","id":"sh/va1wfedw","slide":4,"name":"text-0tg4kc","text":"768→1024→2005\nprefix beam","textPreview":"768→1024→2005 | prefix beam","textChars":25,"textLines":2,"bbox":[949,285,122,90]}
+{"kind":"shape","id":"sh/a9sfm9wb","slide":4,"name":"rect-vbsz4r","bbox":[1118,214,118,176]}
+{"kind":"textbox","id":"sh/036l0bqx","slide":4,"name":"text-ikv001","text":"gloss 序列","textPreview":"gloss 序列","textChars":8,"textLines":1,"bbox":[1128,234,98,38]}
+{"kind":"textbox","id":"sh/14f29g7i","slide":4,"name":"text-cfwtq6","text":"连续手语\n识别结果","textPreview":"连续手语 | 识别结果","textChars":9,"textLines":2,"bbox":[1128,285,98,90]}
+{"kind":"shape","id":"sh/eh43y18r","slide":4,"name":"rect-jp2mqg","bbox":[96,432,420,30]}
+{"kind":"textbox","id":"sh/zixk76pc","slide":4,"name":"text-q7kmj7","text":"前端误差：检测、左右手、重采样、端点","textPreview":"前端误差：检测、左右手、重采样、端点","textChars":18,"textLines":1,"bbox":[106,436,400,22]}
+{"kind":"shape","id":"sh/o76l4vq9","slide":4,"name":"rect-2a1h5g","bbox":[690,432,420,30]}
+{"kind":"textbox","id":"sh/98fmdg7e","slide":4,"name":"text-djq1vl","text":"模型误差：表示能力、时序对齐、解码器","textPreview":"模型误差：表示能力、时序对齐、解码器","textChars":18,"textLines":1,"bbox":[700,436,400,22]}
+{"kind":"textbox","id":"sh/m5o32l83","slide":4,"name":"text-qymlr8","text":"关键诊断原则：固定骨架输入接近电脑端、原视频显著变差 ⇒ 优先修前端，而不是继续加模型。","textPreview":"关键诊断原则：固定骨架输入接近电脑端、原视频显著变差 ⇒ 优先修前端，而不是继续加模型。","textChars":44,"textLines":1,"bbox":[93,505,1040,70]}
+{"kind":"notes","id":"nt/m76j5m","slide":4,"text":"按从左到右讲数据流，并在中间明确切分前端与识别模型两个责任域。\n\n[Sources]\n- docs/android-csl-daily-evaluation.md\n- src/student_model/architecture/four_part_stgcn.py\n- src/student_model/architecture/cslt_model.py\n- https://research.google/blog/mediapipe-holistic-simultaneous-face-hand-and-pose-prediction-on-device/"}
+{"kind":"slide","id":"sl/gbgm7z","slide":5,"title":"CSL-DAILY · DEVELOPMENT REVIEW","textShapes":16}
+{"kind":"textbox","id":"sh/6l8369or","slide":5,"name":"text-584468","text":"CSL-DAILY · DEVELOPMENT REVIEW","textPreview":"CSL-DAILY · DEVELOPMENT REVIEW","textChars":30,"textLines":1,"bbox":[44,25,500,24]}
+{"kind":"textbox","id":"sh/tozm14ni","slide":5,"name":"slide-5-title","text":"模型结构：三流四部位编码，双手主锚融合身体与面部","textPreview":"模型结构：三流四部位编码，双手主锚融合身体与面部","textChars":24,"textLines":1,"bbox":[44,55,1160,64]}
+{"kind":"shape","id":"sh/snql8z6x","slide":5,"name":"rect-16lk0d","bbox":[44,126,1192,1]}
+{"kind":"textbox","id":"sh/fqh43e58","slide":5,"name":"text-jlzi38","text":"05","textPreview":"05","textChars":2,"textLines":1,"bbox":[1183,677,52,18]}
+{"kind":"shape","id":"sh/ep83a9on","slide":5,"name":"rect-287iyc","bbox":[44,158,366,455]}
+{"kind":"textbox","id":"sh/1sjm5one","slide":5,"name":"text-lr248q","text":"输入布局 · Holistic77","textPreview":"输入布局 · Holistic77","textChars":17,"textLines":1,"bbox":[72,184,310,38]}
+{"kind":"textbox","id":"sh/grqlcj6t","slide":5,"name":"text-e6oyvt","text":"Body：9 点\nLeft hand：21 点\nRight hand：21 点\nFace：26 点","textPreview":"Body：9 点 | Left hand：21 点 | Right hand：21 点 | Face：26 点","textChars":49,"textLines":4,"bbox":[72,249,280,190]}
+{"kind":"textbox","id":"sh/3u147e5k","slide":5,"name":"text-ld5d63","text":"每种输入均计算：关节坐标 / 骨向量 / 帧间运动","textPreview":"每种输入均计算：关节坐标 / 骨向量 / 帧间运动","textChars":25,"textLines":1,"bbox":[72,474,290,85]}
+{"kind":"shape","id":"sh/2ts3ytoz","slide":5,"name":"rect-ull1nf","bbox":[632,321,24,28]}
+{"kind":"shape","id":"sh/wvaxoval","slide":5,"name":"rect-qr7q58","bbox":[821,321,24,28]}
+{"kind":"shape","id":"sh/xwjeh0r6","slide":5,"name":"rect-8aytoj","bbox":[1010,321,24,28]}
+{"kind":"shape","id":"sh/atsfmlsf","slide":5,"name":"rect-h1atoc","bbox":[466,232,154,206]}
+{"kind":"textbox","id":"sh/bu1wfq90","slide":5,"name":"text-ems1n2","text":"4 部位 ST-GCN","textPreview":"4 部位 ST-GCN","textChars":11,"textLines":1,"bbox":[478,254,130,52]}
+{"kind":"textbox","id":"sh/kzuxsfax","slide":5,"name":"text-5twanm","text":"手分支较宽\n身/脸轻量","textPreview":"手分支较宽 | 身/脸轻量","textChars":11,"textLines":2,"bbox":[478,324,130,90]}
+{"kind":"shape","id":"sh/l03el0r2","slide":5,"name":"rect-4dfsem","bbox":[655,232,154,206]}
+{"kind":"textbox","id":"sh/yxsfq5sr","slide":5,"name":"text-mb7z81","text":"部位融合","textPreview":"部位融合","textChars":4,"textLines":1,"bbox":[667,254,130,52]}
+{"kind":"textbox","id":"sh/jylwja9c","slide":5,"name":"text-muld1a","text":"手均值作锚点\n身/脸残差门控","textPreview":"手均值作锚点 | 身/脸残差门控","textChars":14,"textLines":2,"bbox":[667,324,130,90]}
+{"kind":"shape","id":"sh/snuxwfat","slide":5,"name":"rect-r4bqbi","bbox":[844,232,154,206]}
+{"kind":"textbox","id":"sh/to3epkre","slide":5,"name":"text-lydgie","text":"3 流拼接","textPreview":"3 流拼接","textChars":5,"textLines":1,"bbox":[856,254,130,52]}
+{"kind":"textbox","id":"sh/1kje9kji","slide":5,"name":"text-3kgimj","text":"Joint + Bone + Motion\n256×3 = 768","textPreview":"Joint + Bone + Motion | 256×3 = 768","textChars":33,"textLines":2,"bbox":[856,324,130,90]}
+{"kind":"shape","id":"sh/gjqx0f2x","slide":5,"name":"rect-t95dhg","bbox":[1033,232,203,206]}
+{"kind":"textbox","id":"sh/fihw7a1c","slide":5,"name":"text-orp4pr","text":"时序与输出","textPreview":"时序与输出","textChars":5,"textLines":1,"bbox":[1045,254,179,52]}
+{"kind":"textbox","id":"sh/eh8fy5kr","slide":5,"name":"text-rtbi6q","text":"Adapter 768→1024\nLinear 1024→2005\nCTC 解码","textPreview":"Adapter 768→1024 | Linear 1024→2005 | CTC 解码","textChars":40,"textLines":3,"bbox":[1045,324,179,90]}
+{"kind":"textbox","id":"sh/p8jedkje","slide":5,"name":"text-z6c5yc","text":"ST-GCN 每个部位 10 层；第 5、8 层 stride=2，因此时间长度约缩短到 1/4。","textPreview":"ST-GCN 每个部位 10 层；第 5、8 层 stride=2，因此时间长度约缩短到 1/4。","textChars":49,"textLines":1,"bbox":[477,493,730,54]}
+{"kind":"textbox","id":"sh/o7ax4f29","slide":5,"name":"text-7i2ozf","text":"优势：背景鲁棒、输入紧凑。代价：3 流 × 4 部位重复编码，计算主要消耗在图卷积骨干。","textPreview":"优势：背景鲁棒、输入紧凑。代价：3 流 × 4 部位重复编码，计算主要消耗在图卷积骨干。","textChars":44,"textLines":1,"bbox":[477,558,730,58]}
+{"kind":"notes","id":"nt/gbgm7z","slide":5,"text":"说明融合公式：左右手平均为 anchor，身体与脸通过 tanh 门控作为残差注入；这是从 hand42 平滑迁移到 holistic77 的关键。\n\n[Sources]\n- src/student_model/architecture/four_part_stgcn.py\n- src/student_model/architecture/st_gcn.py\n- src/common/skeleton_layouts.py\n- https://ojs.aaai.org/index.php/aaai/article/view/12328\n- https://openaccess.thecvf.com/content_CVPR_2019/html/Shi_Two-Stream_Adaptive_Graph_Convolutional_Networks_for_Skeleton-Based_Action_Recognition_CVPR_2019_paper.html"}
+{"kind":"slide","id":"sl/5ku6wp","slide":6,"title":"CSL-DAILY · DEVELOPMENT REVIEW","textShapes":16}
+{"kind":"textbox","id":"sh/2pgf6d8f","slide":6,"name":"text-hmdua5","text":"CSL-DAILY · DEVELOPMENT REVIEW","textPreview":"CSL-DAILY · DEVELOPMENT REVIEW","textChars":30,"textLines":1,"bbox":[44,25,500,24]}
+{"kind":"textbox","id":"sh/ps7e1sr6","slide":6,"name":"slide-6-title","text":"已部署模型：19.68M 参数，平均长度下约 20.26 GMAC","textPreview":"已部署模型：19.68M 参数，平均长度下约 20.26 GMAC","textChars":33,"textLines":1,"bbox":[44,55,1160,64]}
+{"kind":"shape","id":"sh/4ryx8nql","slide":6,"name":"rect-y35hsp","bbox":[44,126,1192,1]}
+{"kind":"textbox","id":"sh/rupw329c","slide":6,"name":"text-vrgpx5","text":"06","textPreview":"06","textChars":2,"textLines":1,"bbox":[1183,677,52,18]}
+{"kind":"shape","id":"sh/dgre5sri","slide":6,"name":"rect-d0j5bt","bbox":[756,172,220,185]}
+{"kind":"shape","id":"sh/cfyxc7qx","slide":6,"name":"rect-8m26q3","bbox":[756,172,8,185]}
+{"kind":"textbox","id":"sh/7y5wry9s","slide":6,"name":"text-7cicia","text":"79.09","textPreview":"79.09","textChars":5,"textLines":1,"bbox":[784,196,172,66]}
+{"kind":"textbox","id":"sh/6xwvyt8n","slide":6,"name":"text-fbkrc2","text":"MB · PTL 文件","textPreview":"MB · PTL 文件","textChars":11,"textLines":1,"bbox":[784,273,172,34]}
+{"kind":"textbox","id":"sh/0jmlob25","slide":6,"name":"text-qlb8ic","text":"FP32 Android Lite 实际产物","textPreview":"FP32 Android Lite 实际产物","textChars":22,"textLines":1,"bbox":[784,312,172,31]}
+{"kind":"shape","id":"sh/1kvmhwjq","slide":6,"name":"rect-6n2k98","bbox":[1000,172,236,185]}
+{"kind":"shape","id":"sh/exk3m1kz","slide":6,"name":"rect-hqwyi6","bbox":[1000,172,8,185]}
+{"kind":"textbox","id":"sh/zid4f6lk","slide":6,"name":"text-5bwk7b","text":"75.09","textPreview":"75.09","textChars":5,"textLines":1,"bbox":[1028,196,188,66]}
+{"kind":"textbox","id":"sh/onm5sb21","slide":6,"name":"text-ygvzkt","text":"MiB · 纯权重","textPreview":"MiB · 纯权重","textChars":9,"textLines":1,"bbox":[1028,273,188,34]}
+{"kind":"textbox","id":"sh/9ovmlgjm","slide":6,"name":"text-nbx00r","text":"19.68M × 4 bytes","textPreview":"19.68M × 4 bytes","textChars":16,"textLines":1,"bbox":[1028,312,188,31]}
+{"kind":"shape","id":"sh/ml43q1kb","slide":6,"name":"rect-945thu","bbox":[756,385,220,185]}
+{"kind":"shape","id":"sh/nmd4j61w","slide":6,"name":"rect-fo12d6","bbox":[756,385,8,185]}
+{"kind":"textbox","id":"sh/4r2lg72x","slide":6,"name":"text-xvxcdi","text":"20.26","textPreview":"20.26","textChars":5,"textLines":1,"bbox":[784,409,172,66]}
+{"kind":"textbox","id":"sh/psbm9c3i","slide":6,"name":"text-b3mwx9","text":"GMAC · T=128","textPreview":"GMAC · T=128","textChars":12,"textLines":1,"bbox":[784,486,172,34]}
+{"kind":"textbox","id":"sh/lcjaxora","slide":6,"name":"text-zty4ej","text":"B=1，THOP 模块级统计","textPreview":"B=1，THOP 模块级统计","textChars":14,"textLines":1,"bbox":[784,525,172,31]}
+{"kind":"shape","id":"sh/kbatojqp","slide":6,"name":"rect-jnmxtj","bbox":[1000,385,236,185]}
+{"kind":"shape","id":"sh/ja1sve94","slide":6,"name":"rect-pb5eeq","bbox":[1000,385,8,185]}
+{"kind":"textbox","id":"sh/y9sbm98j","slide":6,"name":"text-ldqhvb","text":"40.52","textPreview":"40.52","textChars":5,"textLines":1,"bbox":[1028,409,188,66]}
+{"kind":"textbox","id":"sh/t03a1or6","slide":6,"name":"text-m3qkp1","text":"GFLOPs · 估算","textPreview":"GFLOPs · 估算","textChars":11,"textLines":1,"bbox":[1028,486,188,34]}
+{"kind":"textbox","id":"sh/8fatsjql","slide":6,"name":"text-rswwtc","text":"按 1 MAC≈2 FLOPs","textPreview":"按 1 MAC≈2 FLOPs","textChars":15,"textLines":1,"bbox":[1028,525,188,31]}
+{"kind":"textbox","id":"sh/7e1sze90","slide":6,"name":"text-jaac81","text":"测量口径：输入 [1,3,128,77,1]，接近 Test 平均 127.8 帧；自定义 graph einsum 未被 THOP 完整计入。","textPreview":"测量口径：输入 [1,3,128,77,1]，接近 Test 平均 127.8 帧；自定义 graph einsum 未被 THOP 完整计入。","textChars":72,"textLines":1,"bbox":[44,603,1100,38]}
+{"kind":"chart","id":"ch/upo3al0b","slide":6,"name":"","chartType":"bar","bbox":[44,172,660,390]}
+{"kind":"notes","id":"nt/5ku6wp","slide":6,"text":"参数量采用 model.parameters 精确计数；复杂度是可复现的近似口径，不与论文中未知序列长度的 FLOPs 做严格等价比较。\n\n[Sources]\n- android/app/src/main/assets/csl_daily_holistic77_residual020_v1.ptl.manifest.json\n- src/student_model/architecture/four_part_stgcn.py\n- src/student_model/architecture/cslt_model.py\n- Local THOP measurement recorded in .tmp-csl-daily-report/source-notes.txt"}
+{"kind":"slide","id":"sl/4sn4gv","slide":7,"title":"CSL-DAILY · DEVELOPMENT REVIEW","textShapes":6}
+{"kind":"textbox","id":"sh/4jexw3e9","slide":7,"name":"text-5h5t4e","text":"CSL-DAILY · DEVELOPMENT REVIEW","textPreview":"CSL-DAILY · DEVELOPMENT REVIEW","textChars":30,"textLines":1,"bbox":[44,25,500,24]}
+{"kind":"textbox","id":"sh/ji5gnyxo","slide":7,"name":"slide-7-title","text":"Lite-TCN 减少了 11.9% 参数，却几乎没有降低整网计算量","textPreview":"Lite-TCN 减少了 11.9% 参数，却几乎没有降低整网计算量","textChars":34,"textLines":1,"bbox":[44,55,1160,64]}
+{"kind":"shape","id":"sh/ihwfutw3","slide":7,"name":"rect-ssbee5","bbox":[44,126,1192,1]}
+{"kind":"textbox","id":"sh/hgnylofi","slide":7,"name":"text-8jz3cc","text":"07","textPreview":"07","textChars":2,"textLines":1,"bbox":[1183,677,52,18]}
+{"kind":"shape","id":"sh/velgjexs","slide":7,"name":"rect-j4krem","bbox":[44,466,1192,150]}
+{"kind":"textbox","id":"sh/udcfq9w7","slide":7,"name":"text-vy84zi","text":"结构变化","textPreview":"结构变化","textChars":4,"textLines":1,"bbox":[70,491,160,35]}
+{"kind":"textbox","id":"sh/1c7yxsv2","slide":7,"name":"text-f2k2ne","text":"768 → 384 投影 → 6 个深度可分离 TCN 块（dilation 1/2/4/8/16/1）→ 1024","textPreview":"768 → 384 投影 → 6 个深度可分离 TCN 块（dilation 1/2/4/8/16/1）→ 1024","textChars":58,"textLines":1,"bbox":[244,488,930,42]}
+{"kind":"textbox","id":"sh/gbyh4neh","slide":7,"name":"text-rj7rmp","text":"感受野 65 个输出步 ≈ 260 个输入帧；但 ST-GCN 编码器仍占 Lite 模型 79% 参数，并主导计算。","textPreview":"感受野 65 个输出步 ≈ 260 个输入帧；但 ST-GCN 编码器仍占 Lite 模型 79% 参数，并主导计算。","textChars":59,"textLines":1,"bbox":[244,548,930,42]}
+{"kind":"table","id":"tb/t0ru5ory","slide":7,"name":"","rows":4,"cols":6,"preview":"方案 | 参数量 | 实际文件 | MACs@T128 | Dev WER | 结论","bbox":[44,175,1192,255]}
+{"kind":"notes","id":"nt/4sn4gv","slide":7,"text":"公平比较使用 greedy WER：已部署源 checkpoint 40.96%，Lite-TCN 42.79%。38.70% 是校准 beam 的结果，不能直接拿来计算结构回退。\n\n[Sources]\n- work_dir/holistic77_d3_residual_phase1_seed42_20260802/best_dev_metrics.json\n- work_dir/holistic77_lite_tcn384_seed42_20260830/best_dev_metrics.json\n- work_dir/holistic77_lite_tcn384_seed42_20260830/run_metadata.json\n- src/student_model/architecture/cslt_model.py"}
+{"kind":"slide","id":"sl/ptzc8l","slide":8,"title":"CSL-DAILY · DEVELOPMENT REVIEW","textShapes":8}
+{"kind":"textbox","id":"sh/ny5wzex8","slide":8,"name":"text-bj59rz","text":"CSL-DAILY · DEVELOPMENT REVIEW","textPreview":"CSL-DAILY · DEVELOPMENT REVIEW","textChars":30,"textLines":1,"bbox":[44,25,500,24]}
+{"kind":"textbox","id":"sh/ozex8jyt","slide":8,"name":"slide-8-title","text":"模型探索已进入平台期：多数方法停留在 40.6%–41.0% Dev WER","textPreview":"模型探索已进入平台期：多数方法停留在 40.6%–41.0% Dev WER","textChars":38,"textLines":1,"bbox":[44,55,1160,64]}
+{"kind":"shape","id":"sh/90ne1ofe","slide":8,"name":"rect-fboetj","bbox":[44,126,1192,1]}
+{"kind":"textbox","id":"sh/a1wfatgz","slide":8,"name":"text-l76si7","text":"08","textPreview":"08","textChars":2,"textLines":1,"bbox":[1183,677,52,18]}
+{"kind":"shape","id":"sh/w3exc3e5","slide":8,"name":"rect-rgdkze","bbox":[875,171,361,212]}
+{"kind":"textbox","id":"sh/x47y5ofq","slide":8,"name":"text-77h0cw","text":"38.70%","textPreview":"38.70%","textChars":6,"textLines":1,"bbox":[903,196,300,70]}
+{"kind":"textbox","id":"sh/q5cfypgv","slide":8,"name":"text-67lnez","text":"当前已部署校准 Dev WER","textPreview":"当前已部署校准 Dev WER","textChars":15,"textLines":1,"bbox":[903,274,300,36]}
+{"kind":"textbox","id":"sh/r6lwrux0","slide":8,"name":"text-t51qsb","text":"Residual scale 0.2 + CTC prefix beam\n不能与左侧 greedy 直接做结构归因","textPreview":"Residual scale 0.2 + CTC prefix beam | 不能与左侧 greedy 直接做结构归因","textChars":57,"textLines":2,"bbox":[903,326,300,50]}
+{"kind":"shape","id":"sh/3y10fi1o","slide":8,"name":"rect-jha3yq","bbox":[875,413,361,199]}
+{"kind":"textbox","id":"sh/ixsz6dk3","slide":8,"name":"text-iguadf","text":"实验判断","textPreview":"实验判断","textChars":4,"textLines":1,"bbox":[903,438,300,34]}
+{"kind":"textbox","id":"sh/50jih8ju","slide":8,"name":"text-yvuu3y","text":"• UACD / MPHF 有小幅收益，但未突破平台\n• N-best KD 未优于简单基线\n• Lite-TCN 长上下文反而退化\n• 解码校准贡献大于最近结构改动","textPreview":"• UACD / MPHF 有小幅收益，但未突破平台 | • N-best KD 未优于简单基线 | • Lite-TCN 长上下文反而退化 | • 解码校准贡献大于最近结构改动","textChars":83,"textLines":4,"bbox":[903,486,300,110]}
+{"kind":"chart","id":"ch/fe1gva1k","slide":8,"name":"","chartType":"bar","bbox":[44,159,795,455]}
+{"kind":"notes","id":"nt/ptzc8l","slide":8,"text":"左侧全部取 best_dev_metrics 的 greedy CTC；右侧单独展示校准 beam，防止把解码器收益误判成骨干收益。\n\n[Sources]\n- work_dir/holistic77_ctc_seed42_20260801/best_dev_metrics.json\n- work_dir/holistic77_auxctc_seed42_20260801/best_dev_metrics.json\n- work_dir/holistic77_residual_auxctc_seed42_20260801/best_dev_metrics.json\n- work_dir/holistic77_hypersign_uacd_seed42_20260802/best_dev_metrics.json\n- work_dir/holistic77_mphf_lite96_seed42_20260802/best_dev_metrics.json\n- work_dir/holistic77_nbest_sequence_kd_v1_seed42_20260829/best_dev_metrics.json\n- work_dir/holistic77_lite_tcn384_seed42_20260830/best_dev_metrics.json\n- android/app/src/main/assets/csl_daily_holistic77_residual020_v1.ptl.manifest.json"}
+{"kind":"slide","id":"sl/zi4fvu","slide":9,"title":"CSL-DAILY · DEVELOPMENT REVIEW","textShapes":4}
+{"kind":"textbox","id":"sh/4zm18ry1","slide":9,"name":"text-fftv4e","text":"CSL-DAILY · DEVELOPMENT REVIEW","textPreview":"CSL-DAILY · DEVELOPMENT REVIEW","textChars":30,"textLines":1,"bbox":[44,25,500,24]}
+{"kind":"textbox","id":"sh/3ydkfmhg","slide":9,"name":"slide-9-title","text":"方法来源（一）：骨架建模与弱对齐学习","textPreview":"方法来源（一）：骨架建模与弱对齐学习","textChars":18,"textLines":1,"bbox":[44,55,1160,64]}
+{"kind":"shape","id":"sh/2x4j6hgv","slide":9,"name":"rect-uaxax7","bbox":[44,126,1192,1]}
+{"kind":"textbox","id":"sh/hwv2dcza","slide":9,"name":"text-ha07jx","text":"09","textPreview":"09","textChars":2,"textLines":1,"bbox":[1183,677,52,18]}
+{"kind":"textbox","id":"sh/fud0b2hk","slide":9,"name":"text-ut5krx","text":"原则：借鉴论文的训练约束与关系建模，不照搬其大骨干，保持端侧可部署。","textPreview":"原则：借鉴论文的训练约束与关系建模，不照搬其大骨干，保持端侧可部署。","textChars":34,"textLines":1,"bbox":[44,628,1100,34]}
+{"kind":"table","id":"tb/1sv2dwvy","slide":9,"name":"","rows":6,"cols":4,"preview":"项目方法 | 在当前模型中的作用 | 参考论文 | 本项目改动","bbox":[44,165,1192,445]}
+{"kind":"notes","id":"nt/zi4fvu","slide":9,"text":"这一页讲‘架构从哪里来’，强调当前实现是轻量化适配，不等同于完整复现论文。\n\n[Sources]\n- https://ojs.aaai.org/index.php/aaai/article/view/12328\n- https://openaccess.thecvf.com/content_CVPR_2019/html/Shi_Two-Stream_Adaptive_Graph_Convolutional_Networks_for_Skeleton-Based_Action_Recognition_CVPR_2019_paper.html\n- https://mlanthology.org/icml/2006/graves2006icml-connectionist/\n- https://openaccess.thecvf.com/content/ICCV2021/html/Min_Visual_Alignment_Constraint_for_Continuous_Sign_Language_Recognition_ICCV_2021_paper.html\n- https://openaccess.thecvf.com/content/ICCV2023/papers/Zhang_C2ST_Cross-Modal_Contextualized_Sequence_Transduction_for_Continuous_Sign_Language_Recognition_ICCV_2023_paper.pdf"}
+{"kind":"slide","id":"sl/0e6uz4","slide":10,"title":"CSL-DAILY · DEVELOPMENT REVIEW","textShapes":3}
+{"kind":"textbox","id":"sh/mtsvah07","slide":10,"name":"text-6o92ow","text":"CSL-DAILY · DEVELOPMENT REVIEW","textPreview":"CSL-DAILY · DEVELOPMENT REVIEW","textChars":30,"textLines":1,"bbox":[44,25,500,24]}
+{"kind":"textbox","id":"sh/9w3u5cjy","slide":10,"name":"slide-10-title","text":"方法来源（二）：蒸馏、融合与端侧部署","textPreview":"方法来源（二）：蒸馏、融合与端侧部署","textChars":18,"textLines":1,"bbox":[44,55,1160,64]}
+{"kind":"shape","id":"sh/ovudc7id","slide":10,"name":"rect-kemwsf","bbox":[44,126,1192,1]}
+{"kind":"textbox","id":"sh/zq1cz21w","slide":10,"name":"text-1z6qzt","text":"10","textPreview":"10","textChars":2,"textLines":1,"bbox":[1183,677,52,18]}
+{"kind":"table","id":"tb/j2tsjmdw","slide":10,"name":"","rows":7,"cols":4,"preview":"项目方法 | 目的 | 参考论文 | 当前结果","bbox":[44,155,1192,476]}
+{"kind":"notes","id":"nt/0e6uz4","slide":10,"text":"指出蒸馏方法没有自动带来收益：教师与学生的模态、时间长度和 blank 分布不同，是当前蒸馏不稳定的重要原因。\n\n[Sources]\n- https://openaccess.thecvf.com/content/CVPR2023/html/Hu_Continuous_Sign_Language_Recognition_With_Correlation_Network_CVPR_2023_paper.html\n- https://arxiv.org/abs/2404.11111\n- https://doi.org/10.48550/arXiv.1503.02531\n- https://aclanthology.org/D16-1139/\n- https://ojs.aaai.org/index.php/AAAI/article/view/42440\n- https://mlanthology.org/icml/2022/wortsman2022icml-model/\n- https://research.google/blog/mediapipe-holistic-simultaneous-face-hand-and-pose-prediction-on-device/"}
+{"kind":"slide","id":"sl/o91lkg","slide":11,"title":"CSL-DAILY · DEVELOPMENT REVIEW","textShapes":4}
+{"kind":"textbox","id":"sh/72t0rix4","slide":11,"name":"text-1m42yw","text":"CSL-DAILY · DEVELOPMENT REVIEW","textPreview":"CSL-DAILY · DEVELOPMENT REVIEW","textChars":30,"textLines":1,"bbox":[44,25,500,24]}
+{"kind":"textbox","id":"sh/83210ne9","slide":11,"name":"slide-11-title","text":"与论文结果相比：模型更小，但准确率仍有 10–13 个 WER 点差距","textPreview":"与论文结果相比：模型更小，但准确率仍有 10–13 个 WER 点差距","textChars":35,"textLines":1,"bbox":[44,55,1160,64]}
+{"kind":"shape","id":"sh/t4bitsfu","slide":11,"name":"rect-uuw6dq","bbox":[44,126,1192,1]}
+{"kind":"textbox","id":"sh/yd0judw7","slide":11,"name":"text-y93u3e","text":"11","textPreview":"11","textChars":2,"textLines":1,"bbox":[1183,677,52,18]}
+{"kind":"shape","id":"sh/kf21wned","slide":11,"name":"rect-zal7tj","bbox":[44,548,1192,83]}
+{"kind":"textbox","id":"sh/l0bip8fy","slide":11,"name":"text-wwlxjv","text":"* 本项目按 B=1、T=128 本地 THOP 统计；† HyperSign 为论文报告值，输入长度与 FLOPs 口径可能不同。\n因此只比较数量级，不做严格效率排名。","textPreview":"* 本项目按 B=1、T=128 本地 THOP 统计；† HyperSign 为论文报告值，输入长度与 FLOPs 口径可能不同。 | 因此只比较数量级，不做严格效率排名。","textChars":85,"textLines":2,"bbox":[66,564,1138,52]}
+{"kind":"table","id":"tb/y147utc7","slide":11,"name":"","rows":6,"cols":6,"preview":"模型 | 模态 | 参数量 | 计算量 | Dev / Test WER | 说明","bbox":[44,165,1192,350]}
+{"kind":"notes","id":"nt/o91lkg","slide":11,"text":"这页要诚实：我们的优势是模型规模更小；但没有 Test WER，且与公开骨架 SOTA 的准确率差距很大。\n\n[Sources]\n- android/app/src/main/assets/csl_daily_holistic77_residual020_v1.ptl.manifest.json\n- src/teacher_model/CorrNet/README.md\n- src/teacher_model/CorrNet_Plus/README.md\n- https://openaccess.thecvf.com/content/CVPR2023/html/Hu_Continuous_Sign_Language_Recognition_With_Correlation_Network_CVPR_2023_paper.html\n- https://arxiv.org/abs/2404.11111\n- https://ojs.aaai.org/index.php/AAAI/article/view/42440"}
+{"kind":"slide","id":"sl/gxyn2j","slide":12,"title":"CSL-DAILY · DEVELOPMENT REVIEW","textShapes":21}
+{"kind":"textbox","id":"sh/2x0jmdcf","slide":12,"name":"text-f6zx35","text":"CSL-DAILY · DEVELOPMENT REVIEW","textPreview":"CSL-DAILY · DEVELOPMENT REVIEW","textChars":30,"textLines":1,"bbox":[44,25,500,24]}
+{"kind":"textbox","id":"sh/p0rih8b6","slide":12,"name":"slide-12-title","text":"Android 瓶颈：92.9% 时间在模型前，视频输入显著拉高 WER","textPreview":"Android 瓶颈：92.9% 时间在模型前，视频输入显著拉高 WER","textChars":36,"textLines":1,"bbox":[44,55,1160,64]}
+{"kind":"shape","id":"sh/4zi1o3ul","slide":12,"name":"rect-upeubs","bbox":[44,126,1192,1]}
+{"kind":"textbox","id":"sh/r2t0jitc","slide":12,"name":"text-b5qw1f","text":"12","textPreview":"12","textChars":2,"textLines":1,"bbox":[1183,677,52,18]}
+{"kind":"textbox","id":"sh/dobilsbi","slide":12,"name":"text-qzcb9s","text":"0.62","textPreview":"0.62","textChars":4,"textLines":1,"bbox":[218,198,58,24]}
+{"kind":"textbox","id":"sh/cn21snux","slide":12,"name":"text-o7uav9","text":"1.27","textPreview":"1.27","textChars":4,"textLines":1,"bbox":[254,264,58,24]}
+{"kind":"textbox","id":"sh/76p07eds","slide":12,"name":"text-2sdcij","text":"1.28","textPreview":"1.28","textChars":4,"textLines":1,"bbox":[254,331,58,24]}
+{"kind":"textbox","id":"sh/65gzetcn","slide":12,"name":"text-f0il96","text":"6.19","textPreview":"6.19","textChars":4,"textLines":1,"bbox":[527,397,58,24]}
+{"kind":"textbox","id":"sh/kji5gfel","slide":12,"name":"text-2n2x2e","text":"8.08","textPreview":"8.08","textChars":4,"textLines":1,"bbox":[633,464,58,24]}
+{"kind":"shape","id":"sh/lkr69kfq","slide":12,"name":"rect-epsumz","bbox":[748,160,226,178]}
+{"kind":"shape","id":"sh/yx0nepwf","slide":12,"name":"rect-lgboi7","bbox":[748,160,8,178]}
+{"kind":"textbox","id":"sh/ji9o7ux0","slide":12,"name":"text-buze28","text":"280/1176","textPreview":"280/1176","textChars":8,"textLines":1,"bbox":[776,184,178,66]}
+{"kind":"textbox","id":"sh/8n25kzeh","slide":12,"name":"text-c4a1fx","text":"全量 Test 进度","textPreview":"全量 Test 进度","textChars":10,"textLines":1,"bbox":[776,261,178,34]}
+{"kind":"textbox","id":"sh/tob6d4f2","slide":12,"name":"text-wg032w","text":"23.8%，当前 complete=false","textPreview":"23.8%，当前 complete=false","textChars":23,"textLines":1,"bbox":[776,300,178,24]}
+{"kind":"shape","id":"sh/6l0nipwb","slide":12,"name":"rect-kz6ghv","bbox":[1001,160,235,178]}
+{"kind":"shape","id":"sh/7mtobuxw","slide":12,"name":"rect-72vd7c","bbox":[1001,160,8,178]}
+{"kind":"textbox","id":"sh/ory58vyd","slide":12,"name":"text-c53mwt","text":"50.59%","textPreview":"50.59%","textChars":6,"textLines":1,"bbox":[1029,184,187,66]}
+{"kind":"textbox","id":"sh/9s7m10fi","slide":12,"name":"text-vi50wn","text":"部分测试 WER","textPreview":"部分测试 WER","textChars":8,"textLines":1,"bbox":[1029,261,187,34]}
+{"kind":"textbox","id":"sh/poz25w7m","slide":12,"name":"text-ijecsp","text":"0% 执行失败；仅代表已完成前缀","textPreview":"0% 执行失败；仅代表已完成前缀","textChars":16,"textLines":1,"bbox":[1029,300,187,24]}
+{"kind":"shape","id":"sh/4nqlcrq1","slide":12,"name":"rect-rkunt6","bbox":[748,365,226,178]}
+{"kind":"shape","id":"sh/3mhk3mpg","slide":12,"name":"rect-s5qcih","bbox":[748,365,8,178]}
+{"kind":"textbox","id":"sh/2l83ah8v","slide":12,"name":"text-sp3dni","text":"17.95s","textPreview":"17.95s","textChars":6,"textLines":1,"bbox":[776,389,178,66]}
+{"kind":"textbox","id":"sh/dcjm9g7i","slide":12,"name":"text-1r9hha","text":"平均总延迟","textPreview":"平均总延迟","textChars":5,"textLines":1,"bbox":[776,466,178,34]}
+{"kind":"textbox","id":"sh/cbalgbqx","slide":12,"name":"text-itwokk","text":"模型推理平均 1.27 s","textPreview":"模型推理平均 1.27 s","textChars":13,"textLines":1,"bbox":[776,505,178,24]}
+{"kind":"shape","id":"sh/rqh476ps","slide":12,"name":"rect-blsjgy","bbox":[1001,365,235,178]}
+{"kind":"shape","id":"sh/qp83e187","slide":12,"name":"rect-a5q445","bbox":[1001,365,8,178]}
+{"kind":"textbox","id":"sh/1gjmdg7u","slide":12,"name":"text-cmka3m","text":"2.86×","textPreview":"2.86×","textChars":5,"textLines":1,"bbox":[1029,389,187,66]}
+{"kind":"textbox","id":"sh/0falkbq9","slide":12,"name":"text-hxlysj","text":"实时因子","textPreview":"实时因子","textChars":4,"textLines":1,"bbox":[1029,466,187,34]}
+{"kind":"textbox","id":"sh/il4zedor","slide":12,"name":"text-ycmwzo","text":"目标 ≤1.0","textPreview":"目标 ≤1.0","textChars":7,"textLines":1,"bbox":[1029,505,187,24]}
+{"kind":"textbox","id":"sh/jmd07i5c","slide":12,"name":"text-24r1hr","text":"同 10 条诊断：固定特征 18.87% → 整段视频 32.08% → endpoint 37.74% WER","textPreview":"同 10 条诊断：固定特征 18.87% → 整段视频 32.08% → endpoint 37.74% WER","textChars":56,"textLines":1,"bbox":[76,584,1090,47]}
+{"kind":"chart","id":"ch/i1gfyxwr","slide":12,"name":"","chartType":"bar","bbox":[44,160,650,390]}
+{"kind":"notes","id":"nt/gxyn2j","slide":12,"text":"延迟拆解：preprocessing 16.68s，占 92.92%；inference 1.27s，占 7.08%。因此先优化模型 adapter 并不能解决端侧实时性。\n\n[Sources]\n- output/android_video_endpoint_optimized_full_test.json\n- output/diagnosis_features_test10.json\n- output/diagnosis_video_sparse_test10.json\n- output/diagnosis_video_endpoint_test10.json"}
+{"kind":"slide","id":"sl/e1dnek","slide":13,"title":"CSL-DAILY · DEVELOPMENT REVIEW","textShapes":19}
+{"kind":"textbox","id":"sh/qt47q5sj","slide":13,"name":"text-irqd67","text":"CSL-DAILY · DEVELOPMENT REVIEW","textPreview":"CSL-DAILY · DEVELOPMENT REVIEW","textChars":30,"textLines":1,"bbox":[44,25,500,24]}
+{"kind":"textbox","id":"sh/dwvq10ba","slide":13,"name":"slide-13-title","text":"重大问题：当前四个风险会阻止我们得出可靠结论","textPreview":"重大问题：当前四个风险会阻止我们得出可靠结论","textChars":22,"textLines":1,"bbox":[44,55,1160,64]}
+{"kind":"shape","id":"sh/cvmpsvap","slide":13,"name":"rect-x41w0i","bbox":[44,126,1192,1]}
+{"kind":"textbox","id":"sh/zix83at0","slide":13,"name":"text-524qvz","text":"13","textPreview":"13","textChars":2,"textLines":1,"bbox":[1183,677,52,18]}
+{"kind":"shape","id":"sh/eh4ru5sv","slide":13,"name":"rect-zn2eqj","bbox":[44,158,1192,98]}
+{"kind":"textbox","id":"sh/1kfq5kb6","slide":13,"name":"text-tp2zbh","text":"P0","textPreview":"P0","textChars":2,"textLines":1,"bbox":[66,180,74,42]}
+{"kind":"textbox","id":"sh/0j69wfal","slide":13,"name":"text-711wfn","text":"前端特征域偏移","textPreview":"前端特征域偏移","textChars":7,"textLines":1,"bbox":[166,174,265,34]}
+{"kind":"textbox","id":"sh/fmt8r6tw","slide":13,"name":"text-cvssnx","text":"手机 MediaPipe 的手部缺失、左右手冲突、采样与修复轨迹和离线 skeletons77 不一致。","textPreview":"手机 MediaPipe 的手部缺失、左右手冲突、采样与修复轨迹和离线 skeletons77 不一致。","textChars":52,"textLines":1,"bbox":[449,171,575,64]}
+{"kind":"shape","id":"sh/u1k7ilcb","slide":13,"name":"rect-zweq2f","bbox":[1047,188,165,30]}
+{"kind":"textbox","id":"sh/s3yls3qx","slide":13,"name":"text-qvx1gd","text":"18.87% → 32.08%+","textPreview":"18.87% → 32.08%+","textChars":16,"textLines":1,"bbox":[1057,192,145,22]}
+{"kind":"shape","id":"sh/t4rml87i","slide":13,"name":"rect-0era82","bbox":[44,279,1192,98]}
+{"kind":"textbox","id":"sh/61g3qd8r","slide":13,"name":"text-zp620l","text":"P0","textPreview":"P0","textChars":2,"textLines":1,"bbox":[66,301,74,42]}
+{"kind":"textbox","id":"sh/72p4jipc","slide":13,"name":"text-i92zkq","text":"无法实时","textPreview":"无法实时","textChars":4,"textLines":1,"bbox":[166,295,265,34]}
+{"kind":"textbox","id":"sh/grilwn6t","slide":13,"name":"text-q8ae8y","text":"视频解码与 Hand Landmarker 占主要时间；仅缩小识别模型不能把 RTF 从 2.86 拉到 1。","textPreview":"视频解码与 Hand Landmarker 占主要时间；仅缩小识别模型不能把 RTF 从 2.86 拉到 1。","textChars":55,"textLines":1,"bbox":[449,292,575,64]}
+{"kind":"shape","id":"sh/hsrmps7e","slide":13,"name":"rect-6cdcmt","bbox":[1047,309,165,30]}
+{"kind":"textbox","id":"sh/up03udon","slide":13,"name":"text-31zi9s","text":"前处理占 92.9%","textPreview":"前处理占 92.9%","textChars":10,"textLines":1,"bbox":[1057,313,145,22]}
+{"kind":"shape","id":"sh/fq94nip8","slide":13,"name":"rect-ritnie","bbox":[44,400,1192,98]}
+{"kind":"textbox","id":"sh/wvelkjqp","slide":13,"name":"text-j57zq8","text":"P1","textPreview":"P1","textChars":2,"textLines":1,"bbox":[66,422,74,42]}
+{"kind":"textbox","id":"sh/xwnmdo7a","slide":13,"name":"text-xtda0c","text":"评测尚未闭环","textPreview":"评测尚未闭环","textChars":6,"textLines":1,"bbox":[166,416,265,34]}
+{"kind":"textbox","id":"sh/dsf2hkzy","slide":13,"name":"text-kbyy4h","text":"全量 Test 只完成 280/1176；最新 Lite-TCN 没有 Test WER，也没有 Android 导出验证。","textPreview":"全量 Test 只完成 280/1176；最新 Lite-TCN 没有 Test WER，也没有 Android 导出验证。","textChars":62,"textLines":1,"bbox":[449,413,575,64]}
+{"kind":"shape","id":"sh/cr61ofid","slide":13,"name":"rect-7yru1x","bbox":[1047,430,165,30]}
+{"kind":"textbox","id":"sh/bqxkfahs","slide":13,"name":"text-n9kg3v","text":"不能宣称泛化","textPreview":"不能宣称泛化","textChars":6,"textLines":1,"bbox":[1057,434,145,22]}
+{"kind":"shape","id":"sh/qpojm507","slide":13,"name":"rect-sd3bfb","bbox":[44,521,1192,98]}
+{"kind":"textbox","id":"sh/lwz2lkza","slide":13,"name":"text-02xudr","text":"P1","textPreview":"P1","textChars":2,"textLines":1,"bbox":[66,543,74,42]}
+{"kind":"textbox","id":"sh/0vq1szip","slide":13,"name":"text-f1gy0e","text":"精度优化进入平台期","textPreview":"精度优化进入平台期","textChars":9,"textLines":1,"bbox":[166,537,265,34]}
+{"kind":"textbox","id":"sh/zuhkjuh4","slide":13,"name":"text-rtn09f","text":"蒸馏、MPHF、UACD、N-best KD 的收益很小；Lite-TCN 甚至回退。","textPreview":"蒸馏、MPHF、UACD、N-best KD 的收益很小；Lite-TCN 甚至回退。","textChars":43,"textLines":1,"bbox":[449,534,575,64]}
+{"kind":"shape","id":"sh/yt8jqp0j","slide":13,"name":"rect-24lsi1","bbox":[1047,551,165,30]}
+{"kind":"textbox","id":"sh/9kj2p4z6","slide":13,"name":"text-ixbxs4","text":"40.6%–41.0% 平台","textPreview":"40.6%–41.0% 平台","textChars":14,"textLines":1,"bbox":[1057,555,145,22]}
+{"kind":"notes","id":"nt/e1dnek","slide":13,"text":"按优先级讲：两个 P0 是必须先解决的问题；否则后续模型实验会被前端噪声和不完整评测掩盖。\n\n[Sources]\n- output/android_video_endpoint_optimized_full_test.json\n- output/diagnosis_features_test10.json\n- work_dir/holistic77_lite_tcn384_seed42_20260830/train.log\n- work_dir/*/best_dev_metrics.json"}
+{"kind":"slide","id":"sl/iucc9j","slide":14,"title":"CSL-DAILY · DEVELOPMENT REVIEW","textShapes":20}
+{"kind":"textbox","id":"sh/7utsb69w","slide":14,"name":"text-cpddcr","text":"CSL-DAILY · DEVELOPMENT REVIEW","textPreview":"CSL-DAILY · DEVELOPMENT REVIEW","textChars":30,"textLines":1,"bbox":[44,25,500,24]}
+{"kind":"textbox","id":"sh/sv294bah","slide":14,"name":"slide-14-title","text":"下一阶段建议：冻结骨干，先完成前端—评测闭环","textPreview":"下一阶段建议：冻结骨干，先完成前端—评测闭环","textChars":22,"textLines":1,"bbox":[44,55,1160,64]}
+{"kind":"shape","id":"sh/twvadgrm","slide":14,"name":"rect-apzek5","bbox":[44,126,1192,1]}
+{"kind":"textbox","id":"sh/i5kry1sz","slide":14,"name":"text-q3kv5b","text":"14","textPreview":"14","textChars":2,"textLines":1,"bbox":[1183,677,52,18]}
+{"kind":"textbox","id":"sh/j6ts769k","slide":14,"name":"text-syin4d","text":"01","textPreview":"01","textChars":2,"textLines":1,"bbox":[48,163,80,54]}
+{"kind":"shape","id":"sh/k7290ba5","slide":14,"name":"rect-vzh59h","bbox":[145,184,83,3]}
+{"kind":"textbox","id":"sh/58ba9grq","slide":14,"name":"text-vk71dc","text":"前端 A/B","textPreview":"前端 A/B","textChars":6,"textLines":1,"bbox":[252,157,205,38]}
+{"kind":"textbox","id":"sh/a10ruhs3","slide":14,"name":"text-p6fx3y","text":"固定同一批 10→100 条视频，比较 Hand 置信度 0.5/0.4/0.3、左右手冲突与特征对齐。","textPreview":"固定同一批 10→100 条视频，比较 Hand 置信度 0.5/0.4/0.3、左右手冲突与特征对齐。","textChars":52,"textLines":1,"bbox":[474,155,515,68]}
+{"kind":"shape","id":"sh/b29s3m9o","slide":14,"name":"rect-070ewv","bbox":[1010,169,220,30]}
+{"kind":"textbox","id":"sh/7qx47et4","slide":14,"name":"text-m38k23","text":"准入：WER 不升且双手观测率提升","textPreview":"准入：WER 不升且双手观测率提升","textChars":17,"textLines":1,"bbox":[1020,173,200,22]}
+{"kind":"textbox","id":"sh/6po3e9cj","slide":14,"name":"text-lytys5","text":"02","textPreview":"02","textChars":2,"textLines":1,"bbox":[48,275,80,54]}
+{"kind":"shape","id":"sh/tsfm9obu","slide":14,"name":"rect-jprqlo","bbox":[145,296,83,3]}
+{"kind":"textbox","id":"sh/sr6lgju9","slide":14,"name":"text-tevabv","text":"实时性优化","textPreview":"实时性优化","textChars":5,"textLines":1,"bbox":[252,269,205,38]}
+{"kind":"textbox","id":"sh/fux4byt0","slide":14,"name":"text-9a49m2","text":"优先减少视频解码与 Hand Landmarker 成本；再做 INT8 / 动态量化与线程调优。","textPreview":"优先减少视频解码与 Hand Landmarker 成本；再做 INT8 / 动态量化与线程调优。","textChars":49,"textLines":1,"bbox":[474,267,515,68]}
+{"kind":"shape","id":"sh/uto3itcf","slide":14,"name":"rect-x9g31e","bbox":[1010,281,220,30]}
+{"kind":"textbox","id":"sh/hgfmdob6","slide":14,"name":"text-rczg9m","text":"目标：RTF≤1，P95 可控","textPreview":"目标：RTF≤1，P95 可控","textChars":15,"textLines":1,"bbox":[1020,285,200,22]}
+{"kind":"textbox","id":"sh/gv6lkjul","slide":14,"name":"text-sibhdm","text":"03","textPreview":"03","textChars":2,"textLines":1,"bbox":[48,387,80,54]}
+{"kind":"shape","id":"sh/bydkzudw","slide":14,"name":"rect-65rbdn","bbox":[145,408,83,3]}
+{"kind":"textbox","id":"sh/axk36pcb","slide":14,"name":"text-bklqau","text":"公平模型复核","textPreview":"公平模型复核","textChars":6,"textLines":1,"bbox":[252,381,205,38]}
+{"kind":"textbox","id":"sh/ypcfu10v","slide":14,"name":"text-l4ocw1","text":"对 Legacy 与 Lite-TCN 使用相同 beam/temperature/blank bias；只在 Dev 选参一次。","textPreview":"对 Legacy 与 Lite-TCN 使用相同 beam/temperature/blank bias；只在 Dev 选参一次。","textChars":65,"textLines":1,"bbox":[474,379,515,68]}
+{"kind":"shape","id":"sh/zqlg3mhg","slide":14,"name":"rect-l8159s","bbox":[1010,393,220,30]}
+{"kind":"textbox","id":"sh/0ruxwri1","slide":14,"name":"text-2e2m10","text":"目标：结构收益与解码收益分离","textPreview":"目标：结构收益与解码收益分离","textChars":14,"textLines":1,"bbox":[1020,397,200,22]}
+{"kind":"textbox","id":"sh/ls3y5wzm","slide":14,"name":"text-gl6336","text":"04","textPreview":"04","textChars":2,"textLines":1,"bbox":[48,499,80,54]}
+{"kind":"shape","id":"sh/qlsfqh0z","slide":14,"name":"rect-5jex54","bbox":[145,520,83,3]}
+{"kind":"textbox","id":"sh/bmlgzmhk","slide":14,"name":"text-6d2njk","text":"正式 Test","textPreview":"正式 Test","textChars":7,"textLines":1,"bbox":[252,493,205,38]}
+{"kind":"textbox","id":"sh/cnuxsri5","slide":14,"name":"text-kjylxw","text":"前端配置冻结后从 280 条断点重跑完整 1176 条；同时报告失败率和总体句准率。","textPreview":"前端配置冻结后从 280 条断点重跑完整 1176 条；同时报告失败率和总体句准率。","textChars":42,"textLines":1,"bbox":[474,491,515,68]}
+{"kind":"shape","id":"sh/do3y1wzq","slide":14,"name":"rect-dbpkkz","bbox":[1010,505,220,30]}
+{"kind":"textbox","id":"sh/2xsfmh0n","slide":14,"name":"text-d1y5um","text":"目标：形成可复现实验表","textPreview":"目标：形成可复现实验表","textChars":11,"textLines":1,"bbox":[1020,509,200,22]}
+{"kind":"shape","id":"sh/3y1wv218","slide":14,"name":"rect-dky8l9","bbox":[44,619,1192,49]}
+{"kind":"textbox","id":"sh/5c7i1kjq","slide":14,"name":"text-j3515p","text":"建议组会决策：以 38.70% Dev 的部署模型为冻结基线；下一轮资源优先投入前端对齐和完整 Test。","textPreview":"建议组会决策：以 38.70% Dev 的部署模型为冻结基线；下一轮资源优先投入前端对齐和完整 Test。","textChars":53,"textLines":1,"bbox":[64,629,1150,29]}
+{"kind":"notes","id":"nt/iucc9j","slide":14,"text":"结尾请求明确决策：是否同意冻结当前识别骨干，把下一阶段主线切换为前端对齐、实时性和完整 Test。\n\n[Sources]\n- docs/android-csl-daily-evaluation.md\n- docs/superpowers/plans/2026-08-30-hand-landmarker-detection-optimization.md\n- android/app/src/main/assets/csl_daily_holistic77_residual020_v1.ptl.manifest.json"}

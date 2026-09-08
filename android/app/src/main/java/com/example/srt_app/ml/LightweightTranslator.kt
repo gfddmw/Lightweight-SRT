@@ -3,8 +3,6 @@ package com.example.srt_app.ml
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.pytorch.IValue
 import org.pytorch.LiteModuleLoader
 import org.pytorch.Module
@@ -17,19 +15,28 @@ import java.io.FileOutputStream
 class LightweightTranslator(
     private val context: Context,
     private val initializationObserver: ((String) -> Unit)? = null,
+    private val requestedTorchThreads: Int? = null,
 ) {
     @Volatile private var module: Module? = null
     @Volatile private var vocabulary: CslDailyVocabulary? = null
     @Volatile private var closed = false
     @Volatile private var initializationError: String? = null
     private val decoder = CtcPrefixBeamDecoder()
+    private val inferenceExecutor = InferenceExecutor()
 
-    @Synchronized
-    fun initialize(): Boolean {
+    suspend fun initialize(): Boolean = runCatching {
+        inferenceExecutor.execute { initializeOnExecutor() }
+    }.getOrElse { error ->
+        if (!closed) Log.e(TAG, "Unable to schedule CSL-Daily initialization", error)
+        false
+    }
+
+    private fun initializeOnExecutor(): Boolean {
         if (module != null) return true
         if (closed) return false
         val initializedAt = SystemClock.elapsedRealtime()
         var activePhase = "start"
+        var pendingModule: Module? = null
         try {
             activePhase = "manifest_validation"
             reportInitialization(activePhase, "start")
@@ -41,7 +48,10 @@ class LightweightTranslator(
 
             activePhase = "torch_thread_configuration"
             reportInitialization(activePhase, "start")
-            val threadCount = recommendedTorchThreads(Runtime.getRuntime().availableProcessors())
+            val threadCount = resolveTorchThreads(
+                Runtime.getRuntime().availableProcessors(),
+                requestedTorchThreads,
+            )
             PyTorchAndroid.setNumThreads(threadCount)
             reportInitialization(activePhase, "complete", initializedAt)
 
@@ -56,6 +66,7 @@ class LightweightTranslator(
             reportInitialization(activePhase, "start")
             val loadStartedAt = SystemClock.elapsedRealtime()
             val loadedModule = LiteModuleLoader.load(modelPath)
+            pendingModule = loadedModule
             reportInitialization(activePhase, "complete", initializedAt)
 
             activePhase = "vocabulary_load"
@@ -76,8 +87,13 @@ class LightweightTranslator(
             val warmupTimeMs = SystemClock.elapsedRealtime() - warmupStartedAt
             reportInitialization(activePhase, "complete", initializedAt)
 
-            if (closed) return false
+            if (closed) {
+                destroyModuleSafely(loadedModule, "initialization cancelled")
+                pendingModule = null
+                return false
+            }
             module = loadedModule
+            pendingModule = null
             vocabulary = loadedVocabulary
             initializationError = null
             Log.i(
@@ -88,6 +104,7 @@ class LightweightTranslator(
             )
             return true
         } catch (error: Throwable) {
+            pendingModule?.let { destroyModuleSafely(it, "initialization failed") }
             module = null
             vocabulary = null
             initializationError = "phase=$activePhase: ${error.message ?: error.javaClass.simpleName}"
@@ -106,15 +123,15 @@ class LightweightTranslator(
     )
 
     suspend fun translate(framesFeature: FloatArray): TranslationResult {
-        return withContext(Dispatchers.Default) {
-            if (module == null && !closed) initialize()
-            val loadedModule = module ?: return@withContext TranslationResult("", 0.0f)
+        return inferenceExecutor.execute {
+            if (module == null && !closed) initializeOnExecutor()
+            val loadedModule = module ?: return@execute TranslationResult("", 0.0f)
             val loadedVocabulary = vocabulary
-                ?: return@withContext TranslationResult("", 0.0f)
+                ?: return@execute TranslationResult("", 0.0f)
             val valuesPerFrame = 3 * CSL_DAILY_POINT_COUNT
             if (framesFeature.isEmpty() || framesFeature.size % valuesPerFrame != 0) {
                 Log.e(TAG, "Invalid holistic77 tensor size: ${framesFeature.size}")
-                return@withContext TranslationResult("", 0.0f)
+                return@execute TranslationResult("", 0.0f)
             }
             val frameCount = framesFeature.size / valuesPerFrame
             try {
@@ -156,8 +173,17 @@ class LightweightTranslator(
 
     fun close() {
         closed = true
-        module = null
         vocabulary = null
+        inferenceExecutor.close {
+            val loadedModule = module
+            module = null
+            loadedModule?.let { destroyModuleSafely(it, "translator closed") }
+        }
+    }
+
+    private fun destroyModuleSafely(loadedModule: Module, reason: String) {
+        runCatching { loadedModule.destroy() }
+            .onFailure { Log.e(TAG, "Unable to release CSL-Daily module after $reason", it) }
     }
 
     private fun assetFilePath(assetName: String, expectedHash: String?): String {

@@ -8,8 +8,8 @@ internal data class HolisticTaskDecision(
 )
 
 internal class HolisticTaskSchedule(
-    private val poseInterval: Int = 2,
-    private val faceInterval: Int = 3,
+    private val poseInterval: Int = 3,
+    private val faceInterval: Int = 5,
 ) {
     private var frameIndex = 0L
 
@@ -19,13 +19,13 @@ internal class HolisticTaskSchedule(
     }
 
     @Synchronized
-    fun next(): HolisticTaskDecision {
+    fun next(forceAuxiliary: Boolean = false): HolisticTaskDecision {
         val current = frameIndex++
         return HolisticTaskDecision(
             frameIndex = current,
             runHands = true,
-            runPose = current % poseInterval == 0L,
-            runFace = current % faceInterval == 0L,
+            runPose = forceAuxiliary || current % poseInterval == 0L,
+            runFace = forceAuxiliary || current % faceInterval == 0L,
         )
     }
 

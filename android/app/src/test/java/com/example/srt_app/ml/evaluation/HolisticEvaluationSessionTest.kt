@@ -30,7 +30,7 @@ class HolisticEvaluationSessionTest {
         repeat(40) { index ->
             emitted += session.observe(
                 timestampMs = index * 34L,
-                frame = frame(value = index.toFloat(), hasHands = true),
+                frame = frame(value = index + 1.0f, hasHands = true),
                 wrist = NormalizedPoint(0.5f, 0.5f, 0.0f),
             )
         }
@@ -41,18 +41,45 @@ class HolisticEvaluationSessionTest {
     }
 
     @Test
-    fun `hand disappearance flushes a moving sequence`() {
+    fun `brief hand disappearance does not split a moving sequence`() {
         val session = HolisticEvaluationSession()
         repeat(32) { index ->
             session.observe(
                 timestampMs = index * 34L,
-                frame = frame(value = index.toFloat(), hasHands = true),
+                frame = frame(value = index + 1.0f, hasHands = true),
+                wrist = NormalizedPoint(index * 0.03f, 0.0f, 0.0f),
+            )
+        }
+
+        val duringDropout = session.observe(
+            timestampMs = 32 * 34L,
+            frame = frame(value = 0.0f, hasHands = false),
+            wrist = null,
+        )
+        val resumed = session.observe(
+            timestampMs = 32 * 34L + 100L,
+            frame = frame(value = 40.0f, hasHands = true),
+            wrist = NormalizedPoint(1.2f, 0.0f, 0.0f),
+        )
+
+        assertTrue(duringDropout.isEmpty())
+        assertTrue(resumed.isEmpty())
+        assertTrue(session.bufferedFrames >= 32)
+    }
+
+    @Test
+    fun `hand disappearance flushes only after the causal hold expires`() {
+        val session = HolisticEvaluationSession()
+        repeat(32) { index ->
+            session.observe(
+                timestampMs = index * 34L,
+                frame = frame(value = index + 1.0f, hasHands = true),
                 wrist = NormalizedPoint(index * 0.03f, 0.0f, 0.0f),
             )
         }
 
         val emitted = session.observe(
-            timestampMs = 32 * 34L,
+            timestampMs = 31 * 34L + 801L,
             frame = frame(value = 0.0f, hasHands = false),
             wrist = null,
         )
@@ -67,7 +94,7 @@ class HolisticEvaluationSessionTest {
         repeat(32) { index ->
             session.observe(
                 timestampMs = index * 34L,
-                frame = frame(value = index.toFloat(), hasHands = true),
+                frame = frame(value = index + 1.0f, hasHands = true),
                 wrist = NormalizedPoint(index * 0.03f, 0.0f, 0.0f),
             )
         }

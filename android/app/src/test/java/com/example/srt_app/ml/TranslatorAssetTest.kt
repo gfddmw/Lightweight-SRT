@@ -15,8 +15,17 @@ class TranslatorAssetTest {
     @Test
     fun `native inference leaves CPU capacity for camera and UI`() {
         assertEquals(1, recommendedTorchThreads(1))
-        assertEquals(2, recommendedTorchThreads(4))
-        assertEquals(2, recommendedTorchThreads(8))
+        assertEquals(4, recommendedTorchThreads(4))
+        assertEquals(4, recommendedTorchThreads(8))
+    }
+
+    @Test
+    fun `evaluation thread override is restricted to safe benchmark range`() {
+        assertEquals(1, resolveTorchThreads(8, 1))
+        assertEquals(3, resolveTorchThreads(8, 3))
+        assertEquals(4, resolveTorchThreads(8, 4))
+        assertEquals(4, resolveTorchThreads(8, null))
+        assertEquals(1, resolveTorchThreads(1, 4))
     }
 
     @Test

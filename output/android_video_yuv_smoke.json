@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "complete": true,
+  "device": "10AFC42P0A001X0",
+  "mode": "video",
+  "split": "test",
+  "requested_samples": 1,
+  "completed_samples": 1,
+  "summary": null,
+  "records": [
+    {
+      "error": "Android media image must use RGBA_8888 config.",
+      "prediction": "",
+      "reference": "他 今天 年龄 4",
+      "sample_id": "S000020_P0004_T00",
+      "token_ids": []
+    }
+  ]
+}

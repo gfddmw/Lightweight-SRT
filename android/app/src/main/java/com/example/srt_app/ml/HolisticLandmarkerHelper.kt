@@ -20,15 +20,18 @@ import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarkerResult
 
 class HolisticLandmarkerHelper(
     private val context: Context,
-    var minDetectionConfidence: Float = 0.5f,
+    var handDetectionConfidence: Float = DEFAULT_HAND_DETECTION_CONFIDENCE,
     private val listener: Listener,
 ) {
     private val taskSchedule = HolisticTaskSchedule()
     private val resultCoordinator = HolisticResultCoordinator()
+    private val frameRepairer = CausalHolisticFrameRepairer()
+    private val handActivityLatch = HandActivityLatch()
     private var handLandmarker: HandLandmarker? = null
     private var poseLandmarker: PoseLandmarker? = null
     private var faceLandmarker: FaceLandmarker? = null
     @Volatile private var recentHandsDetected = false
+    @Volatile private var forceAuxiliaryRefresh = false
     private var lastTimestampMs = 0L
     private val pendingFrames = LinkedHashMap<Long, FrameMetadata>()
     private val poseSubmissionTimes = LinkedHashMap<Long, Long>()
@@ -50,9 +53,9 @@ class HolisticLandmarkerHelper(
                     .setBaseOptions(baseOptions(HAND_TASK))
                     .setRunningMode(RunningMode.LIVE_STREAM)
                     .setNumHands(2)
-                    .setMinHandDetectionConfidence(minDetectionConfidence)
-                    .setMinHandPresenceConfidence(minDetectionConfidence)
-                    .setMinTrackingConfidence(minDetectionConfidence)
+                    .setMinHandDetectionConfidence(handDetectionConfidence)
+                    .setMinHandPresenceConfidence(handDetectionConfidence)
+                    .setMinTrackingConfidence(handDetectionConfidence)
                     .setResultListener(this::onHandResult)
                     .setErrorListener(this::onTaskError)
                     .build(),
@@ -63,9 +66,9 @@ class HolisticLandmarkerHelper(
                     .setBaseOptions(baseOptions(POSE_TASK))
                     .setRunningMode(RunningMode.LIVE_STREAM)
                     .setNumPoses(1)
-                    .setMinPoseDetectionConfidence(minDetectionConfidence)
-                    .setMinPosePresenceConfidence(minDetectionConfidence)
-                    .setMinTrackingConfidence(minDetectionConfidence)
+                    .setMinPoseDetectionConfidence(AUXILIARY_DETECTION_CONFIDENCE)
+                    .setMinPosePresenceConfidence(AUXILIARY_DETECTION_CONFIDENCE)
+                    .setMinTrackingConfidence(AUXILIARY_DETECTION_CONFIDENCE)
                     .setResultListener(this::onPoseResult)
                     .setErrorListener(this::onTaskError)
                     .build(),
@@ -76,9 +79,9 @@ class HolisticLandmarkerHelper(
                     .setBaseOptions(baseOptions(FACE_TASK))
                     .setRunningMode(RunningMode.LIVE_STREAM)
                     .setNumFaces(1)
-                    .setMinFaceDetectionConfidence(minDetectionConfidence)
-                    .setMinFacePresenceConfidence(minDetectionConfidence)
-                    .setMinTrackingConfidence(minDetectionConfidence)
+                    .setMinFaceDetectionConfidence(AUXILIARY_DETECTION_CONFIDENCE)
+                    .setMinFacePresenceConfidence(AUXILIARY_DETECTION_CONFIDENCE)
+                    .setMinTrackingConfidence(AUXILIARY_DETECTION_CONFIDENCE)
                     .setResultListener(this::onFaceResult)
                     .setErrorListener(this::onTaskError)
                     .build(),
@@ -115,7 +118,8 @@ class HolisticLandmarkerHelper(
                 }
             }
             val started = SystemClock.uptimeMillis()
-            val decision = taskSchedule.next()
+            val decision = taskSchedule.next(forceAuxiliaryRefresh)
+            if (forceAuxiliaryRefresh) forceAuxiliaryRefresh = false
             val options = ImageProcessingOptions.builder()
                 .setRotationDegrees(rotationDegrees)
                 .build()
@@ -154,9 +158,16 @@ class HolisticLandmarkerHelper(
             val timestamp = result.timestampMs()
             val metadata = takeFrame(timestamp) ?: return
             val handTime = SystemClock.uptimeMillis() - metadata.submittedAtMs
-            val (leftHand, rightHand) = splitHands(result)
-            recentHandsDetected = leftHand != null || rightHand != null
+            val assignedHands = assignHands(result)
+            val leftHand = assignedHands.left
+            val rightHand = assignedHands.right
+            val handsDetected = leftHand != null || rightHand != null
+            handActivityLatch.observe(timestamp, handsDetected)
+            if (handsDetected && !recentHandsDetected) forceAuxiliaryRefresh = true
+            if (!handsDetected) forceAuxiliaryRefresh = false
+            recentHandsDetected = handsDetected
             val coordinated = resultCoordinator.assemble(timestamp, leftHand, rightHand)
+            val repaired = frameRepairer.repair(timestamp, coordinated.frame)
             if (metadata.frameIndex % PERF_LOG_INTERVAL == 0L) {
                 Log.d(
                     PERF_TAG,
@@ -173,8 +184,10 @@ class HolisticLandmarkerHelper(
             }
             listener.onResults(
                 ResultBundle(
-                    frame = coordinated.frame,
+                    frame = repaired.frame,
                     handResult = result,
+                    trackingWrist = repaired.wrist,
+                    observedHands = repaired.observedHands,
                     timestampMs = timestamp,
                     inferenceTimeMs = handTime,
                     handInferenceTimeMs = handTime,
@@ -233,12 +246,24 @@ class HolisticLandmarkerHelper(
         poseLandmarker = null
         faceLandmarker = null
         recentHandsDetected = false
+        forceAuxiliaryRefresh = false
         resultCoordinator.reset()
+        frameRepairer.reset()
+        handActivityLatch.reset()
         synchronized(this) {
             pendingFrames.clear()
             poseSubmissionTimes.clear()
             faceSubmissionTimes.clear()
         }
+    }
+
+    fun resetSequenceState() {
+        frameRepairer.reset()
+        resultCoordinator.reset()
+    }
+
+    fun isHandTrackingActive(timestampMs: Long = SystemClock.uptimeMillis()): Boolean {
+        return handActivityLatch.isActive(timestampMs)
     }
 
     private fun baseOptions(asset: String): BaseOptions {
@@ -248,23 +273,19 @@ class HolisticLandmarkerHelper(
             .build()
     }
 
-    private fun splitHands(
-        result: HandLandmarkerResult,
-    ): Pair<List<NormalizedPoint>?, List<NormalizedPoint>?> {
-        var left: List<NormalizedPoint>? = null
-        var right: List<NormalizedPoint>? = null
-        result.landmarks().forEachIndexed { index, landmarks ->
-            val label = result.handedness().getOrNull(index)
-                ?.firstOrNull()
-                ?.categoryName()
-                .orEmpty()
-            if (signerHand(label, inputMirrored = false) == SignerHand.RIGHT) {
-                right = landmarks.toPoints()
-            } else {
-                left = landmarks.toPoints()
-            }
-        }
-        return left to right
+    private fun assignHands(result: HandLandmarkerResult): AssignedSignerHands {
+        return assignSignerHands(
+            candidates = result.landmarks().mapIndexed { index, landmarks ->
+                LabeledHandLandmarks(
+                    label = result.handedness().getOrNull(index)
+                        ?.firstOrNull()
+                        ?.categoryName()
+                        .orEmpty(),
+                    points = landmarks.toPoints(),
+                )
+            },
+            inputMirrored = false,
+        )
     }
 
     private fun List<NormalizedLandmark>.toPoints(): List<NormalizedPoint> {
@@ -326,6 +347,8 @@ class HolisticLandmarkerHelper(
     data class ResultBundle(
         val frame: HolisticFrame,
         val handResult: HandLandmarkerResult,
+        val trackingWrist: NormalizedPoint?,
+        val observedHands: Boolean,
         val timestampMs: Long,
         val inferenceTimeMs: Long,
         val handInferenceTimeMs: Long,
@@ -351,6 +374,8 @@ class HolisticLandmarkerHelper(
         const val HAND_TASK = "hand_landmarker.task"
         const val POSE_TASK = "pose_landmarker_lite.task"
         const val FACE_TASK = "face_landmarker.task"
+        const val DEFAULT_HAND_DETECTION_CONFIDENCE = 0.5f
+        const val AUXILIARY_DETECTION_CONFIDENCE = 0.5f
         const val MAX_PENDING_FRAMES = 12
         const val PERF_LOG_INTERVAL = 15L
     }

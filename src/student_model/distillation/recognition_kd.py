@@ -83,6 +83,7 @@ class REC_KD_Processor(Processor):
         hit_top_k = [l in rank[i, -k:] for i, l in enumerate(self.label)]
         accuracy = sum(hit_top_k) * 1.0 / len(hit_top_k)
         self.io.print_log('\tTop{}: {:.2f}%'.format(k, 100 * accuracy))
+        return accuracy
 
     # 在 REC_KD_Processor 类中
     def _parse_batch(self, batch):
@@ -269,8 +270,13 @@ class REC_KD_Processor(Processor):
             self.label = np.concatenate(label_frag)
             self.epoch_info['mean_loss'] = np.mean(loss_value)
             self.show_epoch_info()
+            metrics = {}
             for k in self.arg.show_topk:
-                self.show_topk(k)
+                accuracy = self.show_topk(k)
+                self.epoch_info['top{}'.format(k)] = accuracy
+                metrics['top{}'.format(k)] = accuracy
+            return metrics
+        return {}
     @staticmethod
     def get_parser(add_help=False):
         parent_parser = Processor.get_parser(add_help=False)

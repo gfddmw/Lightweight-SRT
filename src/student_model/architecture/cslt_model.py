@@ -4,6 +4,8 @@ from typing import Optional, Dict, Any
 from pathlib import Path
 import sys
 
+from src.student_model.architecture.mphf_lite import MPHFLiteFusion
+
 # 确保项目根目录在 sys.path 中，以便直接运行测试
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
@@ -46,6 +48,94 @@ class TemporalAdapter(nn.Module):
         return x
 
 
+class ResidualTemporalBlock(nn.Module):
+    """Length-preserving bottleneck temporal block with a residual path."""
+
+    def __init__(self, channels, bottleneck_channels, dilation, dropout):
+        super().__init__()
+        if channels <= 0 or bottleneck_channels <= 0:
+            raise ValueError("channels and bottleneck_channels must be positive")
+        if dilation <= 0:
+            raise ValueError("dilation must be positive")
+        if not 0.0 <= dropout < 1.0:
+            raise ValueError("dropout must be in [0, 1)")
+
+        self.pointwise_in = nn.Conv1d(channels, bottleneck_channels, kernel_size=1)
+        self.bn_in = nn.BatchNorm1d(bottleneck_channels)
+        self.depthwise = nn.Conv1d(
+            bottleneck_channels,
+            bottleneck_channels,
+            kernel_size=3,
+            padding=dilation,
+            dilation=dilation,
+            groups=bottleneck_channels,
+            bias=False,
+        )
+        self.bn_depthwise = nn.BatchNorm1d(bottleneck_channels)
+        self.pointwise_out = nn.Conv1d(
+            bottleneck_channels,
+            channels,
+            kernel_size=1,
+            bias=False,
+        )
+        self.bn_out = nn.BatchNorm1d(channels)
+        self.dropout = nn.Dropout1d(dropout)
+        self.relu = nn.ReLU(inplace=True)
+
+        # Start each residual branch at zero so the deeper adapter initially
+        # behaves like its input projection and remains stable during warm-up.
+        nn.init.zeros_(self.bn_out.weight)
+        nn.init.zeros_(self.bn_out.bias)
+
+    def forward(self, x):
+        residual = x
+        x = self.relu(self.bn_in(self.pointwise_in(x)))
+        x = self.relu(self.bn_depthwise(self.depthwise(x)))
+        x = self.bn_out(self.pointwise_out(x))
+        x = self.dropout(x)
+        return self.relu(residual + x)
+
+
+class ResidualMultiScaleTemporalAdapter(nn.Module):
+    """Project encoder features then refine them at three temporal scales."""
+
+    def __init__(
+        self,
+        input_channels=768,
+        output_channels=1024,
+        bottleneck_channels=256,
+        dropout=0.1,
+        dilations=(1, 2, 4),
+    ):
+        super().__init__()
+        if input_channels <= 0 or output_channels <= 0:
+            raise ValueError("input_channels and output_channels must be positive")
+        if not dilations:
+            raise ValueError("dilations must not be empty")
+
+        self.input_projection = nn.Sequential(
+            nn.Conv1d(input_channels, output_channels, kernel_size=1, bias=False),
+            nn.BatchNorm1d(output_channels),
+            nn.ReLU(inplace=True),
+        )
+        self.blocks = nn.ModuleList(
+            ResidualTemporalBlock(
+                channels=output_channels,
+                bottleneck_channels=bottleneck_channels,
+                dilation=dilation,
+                dropout=dropout,
+            )
+            for dilation in dilations
+        )
+
+    def forward(self, x):
+        x = x.permute(0, 2, 1)
+        x = self.input_projection(x)
+        for block in self.blocks:
+            x = block(x)
+        return x.permute(0, 2, 1)
+
+
 class CTCHead(nn.Module):
     """
     CTCHead 类 (nn.Module)：
@@ -82,11 +172,42 @@ class CSLTModel(nn.Module):
         num_classes=2005,
         use_translation_decoder=False,
         decoder_pretrained_model="facebook/mbart-large-50",
-        decoder_freeze_strategy="cross_attention_only"
+        decoder_freeze_strategy="cross_attention_only",
+        temporal_adapter_type="legacy",
+        temporal_adapter_bottleneck_channels=256,
+        temporal_adapter_dropout=0.1,
+        mphf_lite_enabled=False,
+        mphf_lite_bottleneck_dim=96,
+        mphf_lite_part_dropout=0.1,
     ):
         super().__init__()
         self.encoder = encoder
-        self.temporal_adapter = TemporalAdapter(input_channels=in_channels, output_channels=out_channels)
+        self.mphf_lite = (
+            MPHFLiteFusion(
+                feature_dim=in_channels,
+                bottleneck_dim=mphf_lite_bottleneck_dim,
+                part_dropout=mphf_lite_part_dropout,
+            )
+            if mphf_lite_enabled
+            else None
+        )
+        if temporal_adapter_type == "legacy":
+            self.temporal_adapter = TemporalAdapter(
+                input_channels=in_channels,
+                output_channels=out_channels,
+            )
+        elif temporal_adapter_type == "residual_multiscale":
+            self.temporal_adapter = ResidualMultiScaleTemporalAdapter(
+                input_channels=in_channels,
+                output_channels=out_channels,
+                bottleneck_channels=temporal_adapter_bottleneck_channels,
+                dropout=temporal_adapter_dropout,
+            )
+        else:
+            raise ValueError(
+                "temporal_adapter_type must be 'legacy' or "
+                "'residual_multiscale'"
+            )
         self.ctc_head = CTCHead(in_channels=out_channels, num_classes=num_classes)
         
         self.use_translation_decoder = use_translation_decoder
@@ -107,6 +228,8 @@ class CSLTModel(nn.Module):
         params = list(self.encoder.parameters()) + \
                  list(self.temporal_adapter.parameters()) + \
                  list(self.ctc_head.parameters())
+        if self.mphf_lite is not None:
+            params.extend(self.mphf_lite.parameters())
         
         if self.use_translation_decoder and self.translation_decoder is not None:
             params.extend(self.translation_decoder.get_trainable_params())
@@ -124,16 +247,68 @@ class CSLTModel(nn.Module):
         encoder_attention_mask: Optional[torch.Tensor] = None
     ) -> Dict[str, Any]:
         # 获取拼接时序特征 [B, T, in_channels] (默认 in_channels = 768)
-        feat = self.encoder(joints=joints, bones=bones, motion=motion, return_sequence=True)
+        branch_features = None
+        part_features = None
+        if hasattr(self.encoder, "forward_stream_and_part_features"):
+            branch_features, part_features = (
+                self.encoder.forward_stream_and_part_features(
+                    joints,
+                    bones,
+                    motion,
+                )
+            )
+            feat = torch.cat(
+                [
+                    branch_features["joint"],
+                    branch_features["bone"],
+                    branch_features["motion"],
+                ],
+                dim=-1,
+            )
+        elif hasattr(self.encoder, "forward_stream_features"):
+            branch_features = self.encoder.forward_stream_features(
+                joints,
+                bones,
+                motion,
+            )
+            feat = torch.cat(
+                [
+                    branch_features["joint"],
+                    branch_features["bone"],
+                    branch_features["motion"],
+                ],
+                dim=-1,
+            )
+        else:
+            feat = self.encoder(
+                joints=joints,
+                bones=bones,
+                motion=motion,
+                return_sequence=True,
+            )
+        d3_anchor_feat = feat
+        if self.mphf_lite is not None:
+            if part_features is None:
+                raise ValueError(
+                    "MPHF-Lite requires an encoder that exposes part_features"
+                )
+            feat = self.mphf_lite(d3_anchor_feat, part_features)
         # 时序下采样和特征映射 [B, T_out, out_channels] (默认 out_channels = 1024)
         adapted_feat = self.temporal_adapter(feat)
         # 获取 CTC 预测 logits [B, T_out, num_classes] (默认 num_classes = 2005)
         ctc_logits = self.ctc_head(adapted_feat)
         
         output_dict = {
+            "encoder_feat": feat,
             "adapted_feat": adapted_feat,
             "ctc_logits": ctc_logits
         }
+        if branch_features is not None:
+            output_dict["branch_features"] = branch_features
+        if part_features is not None:
+            output_dict["part_features"] = part_features
+        if self.mphf_lite is not None:
+            output_dict["d3_anchor_feat"] = d3_anchor_feat
         
         # 如果启用翻译解码器且提供了输入
         if self.use_translation_decoder and self.translation_decoder is not None and decoder_input_ids is not None:

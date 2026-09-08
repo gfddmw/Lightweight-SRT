@@ -1,0 +1,1329 @@
+{
+  "schema": "openai.presentation.layout/v4",
+  "unit": "px",
+  "slide": {
+    "aid": "sl/o91lkg",
+    "id": "o91lkg",
+    "slide": 11,
+    "layoutId": "c773de5d-7606-44e2-b30f-0f93759060b9",
+    "layoutName": "Title Slide",
+    "layoutType": "title",
+    "masterLayoutId": "fa51165b-f3b5-4a7d-aa8d-f21e4a6de935",
+    "masterLayoutName": "Master",
+    "backgroundColor": "#FFFFFF",
+    "frame": {
+      "left": 0,
+      "top": 0,
+      "width": 1280,
+      "height": 720
+    }
+  },
+  "theme": {
+    "colorSchemeName": "ChatGPT",
+    "colors": {
+      "accent1": "#156082",
+      "accent2": "#E97132",
+      "accent3": "#196B24",
+      "accent4": "#0F9ED5",
+      "accent5": "#A02B93",
+      "accent6": "#4EA72E",
+      "bg1": "#FFFFFF",
+      "bg2": "#000000",
+      "tx1": "#1F1F1F",
+      "tx2": "#FFFFFF",
+      "dk1": "#000000",
+      "lt1": "#FFFFFF",
+      "dk2": "#0E2841",
+      "lt2": "#E8E8E8",
+      "hlink": "#467886",
+      "folHlink": "#96607D"
+    },
+    "typefaces": [
+      "Microsoft YaHei"
+    ]
+  },
+  "inheritedLayers": [
+    {
+      "scope": "layout",
+      "id": "c773de5d-7606-44e2-b30f-0f93759060b9",
+      "name": "Title Slide",
+      "type": "title",
+      "parentLayoutId": "fa51165b-f3b5-4a7d-aa8d-f21e4a6de935",
+      "elements": []
+    },
+    {
+      "scope": "master",
+      "id": "fa51165b-f3b5-4a7d-aa8d-f21e4a6de935",
+      "name": "Master",
+      "type": "master",
+      "elements": []
+    }
+  ],
+  "elements": [
+    {
+      "order": 1,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/72t0rix4",
+      "id": "1",
+      "name": "text-1m42yw",
+      "bbox": [
+        44,
+        25,
+        500,
+        24
+      ],
+      "geometry": "rect",
+      "text": "CSL-DAILY · DEVELOPMENT REVIEW",
+      "textPreview": "CSL-DAILY · DEVELOPMENT REVIEW",
+      "resolvedFontSize": 12,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 14,
+        "typeface": "Microsoft YaHei",
+        "color": "#1459B8",
+        "bold": true,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "shrinkText",
+        "autoFitScale": 0.86,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "CSL-DAILY · DEVELOPMENT REVIEW"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "CSL-DAILY · DEVELOPMENT REVIEW",
+          "resolvedTextStyle": {
+            "fontSize": 14,
+            "typeface": "Microsoft YaHei",
+            "color": "#1459B8",
+            "bold": true,
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "CSL-DAILY · DEVELOPMENT REVIEW",
+              "fontSize": 14,
+              "typeface": "Microsoft YaHei",
+              "color": "#1459B8",
+              "bold": true,
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 2,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/83210ne9",
+      "id": "2",
+      "name": "slide-11-title",
+      "bbox": [
+        44,
+        55,
+        1160,
+        64
+      ],
+      "geometry": "rect",
+      "text": "与论文结果相比：模型更小，但准确率仍有 10–13 个 WER 点差距",
+      "textPreview": "与论文结果相比：模型更小，但准确率仍有 10–13 个 WER 点差距",
+      "resolvedFontSize": 38.59,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 43,
+        "typeface": "Microsoft YaHei",
+        "color": "#0B0D10",
+        "bold": true,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "shrinkText",
+        "autoFitScale": 0.9,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "与论文结果相比：模型更小，但准确率仍有 10–13 个 WER 点差距"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "与论文结果相比：模型更小，但准确率仍有 10–13 个 WER 点差距",
+          "resolvedTextStyle": {
+            "fontSize": 43,
+            "typeface": "Microsoft YaHei",
+            "color": "#0B0D10",
+            "bold": true,
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "与论文结果相比：模型更小，但准确率仍有 10–13 个 WER 点差距",
+              "fontSize": 43,
+              "typeface": "Microsoft YaHei",
+              "color": "#0B0D10",
+              "bold": true,
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 3,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/t4bitsfu",
+      "id": "3",
+      "name": "rect-uuw6dq",
+      "bbox": [
+        44,
+        126,
+        1192,
+        1
+      ],
+      "geometry": "rect",
+      "fillColor": "#B8BCC4",
+      "lineWidth": 0
+    },
+    {
+      "order": 4,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/yd0judw7",
+      "id": "4",
+      "name": "text-y93u3e",
+      "bbox": [
+        1183,
+        677,
+        52,
+        18
+      ],
+      "geometry": "rect",
+      "text": "11",
+      "textPreview": "11",
+      "resolvedFontSize": 7,
+      "resolvedTextStyle": {
+        "anchor": 3,
+        "fontSize": 12,
+        "typeface": "Microsoft YaHei",
+        "color": "#5D6673",
+        "alignment": "right",
+        "verticalAlignment": "bottom",
+        "autoFit": "shrinkText",
+        "autoFitScale": 0.58,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "11"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "11",
+          "resolvedTextStyle": {
+            "fontSize": 12,
+            "typeface": "Microsoft YaHei",
+            "color": "#5D6673",
+            "alignment": "right"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "11",
+              "fontSize": 12,
+              "typeface": "Microsoft YaHei",
+              "color": "#5D6673",
+              "alignment": "right"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 5,
+      "kind": "table",
+      "scope": "slide",
+      "aid": "tb/y147utc7",
+      "id": "5",
+      "bbox": [
+        44,
+        165,
+        1192,
+        350
+      ],
+      "text": "模型 | 模态 | 参数量 | 计算量 | Dev / Test WER | 说明\n本项目部署模型 | Skeleton77 | 19.68M | 20.26 GMAC* | 38.70 / — | Dev beam；Test 未完成\nCorrNet | RGB | — | — | 30.6 / 30.1 | 官方 CSL-Daily checkpoint\nCorrNet+ | RGB | — | — | 28.6 / 28.2 | 时空相关 RGB 模型\nHyperSign | Skeleton | 28.4M | 27.3G FLOPs† | 26.1 / 25.7 | AAAI 2026 skeleton SOTA\n差距（vs HyperSign） | 同为骨架 | −8.72M | 口径不同 | +12.6 / — | 小模型优势尚未转化为精度",
+      "textPreview": "模型 | 模态 | 参数量 | 计算量 | Dev / Test WER | 说明 | 本项目部署模型 | Skeleton77 | 19.68M | 20.26 GMAC* | 38.70 / — | Dev beam；Test 未完成 | CorrNet | RGB |...",
+      "rows": 6,
+      "cols": 6,
+      "cells": [
+        {
+          "index": 1,
+          "row": 1,
+          "column": 1,
+          "bbox": [
+            44,
+            165,
+            240,
+            58.33
+          ],
+          "text": "模型",
+          "textPreview": "模型",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "模型",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "模型"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "row": 1,
+          "column": 2,
+          "bbox": [
+            284,
+            165,
+            175,
+            58.33
+          ],
+          "text": "模态",
+          "textPreview": "模态",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "模态",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "模态"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "row": 1,
+          "column": 3,
+          "bbox": [
+            459,
+            165,
+            170,
+            58.33
+          ],
+          "text": "参数量",
+          "textPreview": "参数量",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "参数量",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "参数量"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "row": 1,
+          "column": 4,
+          "bbox": [
+            629,
+            165,
+            170,
+            58.33
+          ],
+          "text": "计算量",
+          "textPreview": "计算量",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "计算量",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "计算量"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "row": 1,
+          "column": 5,
+          "bbox": [
+            799,
+            165,
+            180,
+            58.33
+          ],
+          "text": "Dev / Test WER",
+          "textPreview": "Dev / Test WER",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Dev / Test WER",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Dev / Test WER"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 6,
+          "row": 1,
+          "column": 6,
+          "bbox": [
+            979,
+            165,
+            257,
+            58.33
+          ],
+          "text": "说明",
+          "textPreview": "说明",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "说明",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "说明"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 7,
+          "row": 2,
+          "column": 1,
+          "bbox": [
+            44,
+            223.33,
+            240,
+            58.33
+          ],
+          "text": "本项目部署模型",
+          "textPreview": "本项目部署模型",
+          "fillColor": "#E7F2FF",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "本项目部署模型",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "本项目部署模型"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 8,
+          "row": 2,
+          "column": 2,
+          "bbox": [
+            284,
+            223.33,
+            175,
+            58.33
+          ],
+          "text": "Skeleton77",
+          "textPreview": "Skeleton77",
+          "fillColor": "#E7F2FF",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Skeleton77",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Skeleton77"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 9,
+          "row": 2,
+          "column": 3,
+          "bbox": [
+            459,
+            223.33,
+            170,
+            58.33
+          ],
+          "text": "19.68M",
+          "textPreview": "19.68M",
+          "fillColor": "#E7F2FF",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "19.68M",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "19.68M"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 10,
+          "row": 2,
+          "column": 4,
+          "bbox": [
+            629,
+            223.33,
+            170,
+            58.33
+          ],
+          "text": "20.26 GMAC*",
+          "textPreview": "20.26 GMAC*",
+          "fillColor": "#E7F2FF",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "20.26 GMAC*",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "20.26 GMAC*"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 11,
+          "row": 2,
+          "column": 5,
+          "bbox": [
+            799,
+            223.33,
+            180,
+            58.33
+          ],
+          "text": "38.70 / —",
+          "textPreview": "38.70 / —",
+          "fillColor": "#E7F2FF",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "38.70 / —",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "38.70 / —"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 12,
+          "row": 2,
+          "column": 6,
+          "bbox": [
+            979,
+            223.33,
+            257,
+            58.33
+          ],
+          "text": "Dev beam；Test 未完成",
+          "textPreview": "Dev beam；Test 未完成",
+          "fillColor": "#E7F2FF",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Dev beam；Test 未完成",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Dev beam；Test 未完成"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 13,
+          "row": 3,
+          "column": 1,
+          "bbox": [
+            44,
+            281.67,
+            240,
+            58.33
+          ],
+          "text": "CorrNet",
+          "textPreview": "CorrNet",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "CorrNet",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "CorrNet"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 14,
+          "row": 3,
+          "column": 2,
+          "bbox": [
+            284,
+            281.67,
+            175,
+            58.33
+          ],
+          "text": "RGB",
+          "textPreview": "RGB",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "RGB",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "RGB"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 15,
+          "row": 3,
+          "column": 3,
+          "bbox": [
+            459,
+            281.67,
+            170,
+            58.33
+          ],
+          "text": "—",
+          "textPreview": "—",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "—",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "—"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 16,
+          "row": 3,
+          "column": 4,
+          "bbox": [
+            629,
+            281.67,
+            170,
+            58.33
+          ],
+          "text": "—",
+          "textPreview": "—",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "—",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "—"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 17,
+          "row": 3,
+          "column": 5,
+          "bbox": [
+            799,
+            281.67,
+            180,
+            58.33
+          ],
+          "text": "30.6 / 30.1",
+          "textPreview": "30.6 / 30.1",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "30.6 / 30.1",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "30.6 / 30.1"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 18,
+          "row": 3,
+          "column": 6,
+          "bbox": [
+            979,
+            281.67,
+            257,
+            58.33
+          ],
+          "text": "官方 CSL-Daily checkpoint",
+          "textPreview": "官方 CSL-Daily checkpoint",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "官方 CSL-Daily checkpoint",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "官方 CSL-Daily checkpoint"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 19,
+          "row": 4,
+          "column": 1,
+          "bbox": [
+            44,
+            340,
+            240,
+            58.33
+          ],
+          "text": "CorrNet+",
+          "textPreview": "CorrNet+",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "CorrNet+",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "CorrNet+"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 20,
+          "row": 4,
+          "column": 2,
+          "bbox": [
+            284,
+            340,
+            175,
+            58.33
+          ],
+          "text": "RGB",
+          "textPreview": "RGB",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "RGB",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "RGB"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 21,
+          "row": 4,
+          "column": 3,
+          "bbox": [
+            459,
+            340,
+            170,
+            58.33
+          ],
+          "text": "—",
+          "textPreview": "—",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "—",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "—"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 22,
+          "row": 4,
+          "column": 4,
+          "bbox": [
+            629,
+            340,
+            170,
+            58.33
+          ],
+          "text": "—",
+          "textPreview": "—",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "—",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "—"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 23,
+          "row": 4,
+          "column": 5,
+          "bbox": [
+            799,
+            340,
+            180,
+            58.33
+          ],
+          "text": "28.6 / 28.2",
+          "textPreview": "28.6 / 28.2",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "28.6 / 28.2",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "28.6 / 28.2"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 24,
+          "row": 4,
+          "column": 6,
+          "bbox": [
+            979,
+            340,
+            257,
+            58.33
+          ],
+          "text": "时空相关 RGB 模型",
+          "textPreview": "时空相关 RGB 模型",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "时空相关 RGB 模型",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "时空相关 RGB 模型"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 25,
+          "row": 5,
+          "column": 1,
+          "bbox": [
+            44,
+            398.33,
+            240,
+            58.33
+          ],
+          "text": "HyperSign",
+          "textPreview": "HyperSign",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "HyperSign",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "HyperSign"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 26,
+          "row": 5,
+          "column": 2,
+          "bbox": [
+            284,
+            398.33,
+            175,
+            58.33
+          ],
+          "text": "Skeleton",
+          "textPreview": "Skeleton",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Skeleton",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Skeleton"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 27,
+          "row": 5,
+          "column": 3,
+          "bbox": [
+            459,
+            398.33,
+            170,
+            58.33
+          ],
+          "text": "28.4M",
+          "textPreview": "28.4M",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "28.4M",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "28.4M"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 28,
+          "row": 5,
+          "column": 4,
+          "bbox": [
+            629,
+            398.33,
+            170,
+            58.33
+          ],
+          "text": "27.3G FLOPs†",
+          "textPreview": "27.3G FLOPs†",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "27.3G FLOPs†",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "27.3G FLOPs†"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 29,
+          "row": 5,
+          "column": 5,
+          "bbox": [
+            799,
+            398.33,
+            180,
+            58.33
+          ],
+          "text": "26.1 / 25.7",
+          "textPreview": "26.1 / 25.7",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "26.1 / 25.7",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "26.1 / 25.7"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 30,
+          "row": 5,
+          "column": 6,
+          "bbox": [
+            979,
+            398.33,
+            257,
+            58.33
+          ],
+          "text": "AAAI 2026 skeleton SOTA",
+          "textPreview": "AAAI 2026 skeleton SOTA",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "AAAI 2026 skeleton SOTA",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "AAAI 2026 skeleton SOTA"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 31,
+          "row": 6,
+          "column": 1,
+          "bbox": [
+            44,
+            456.67,
+            240,
+            58.33
+          ],
+          "text": "差距（vs HyperSign）",
+          "textPreview": "差距（vs HyperSign）",
+          "fillColor": "#FDE9E8",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "差距（vs HyperSign）",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "差距（vs HyperSign）"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 32,
+          "row": 6,
+          "column": 2,
+          "bbox": [
+            284,
+            456.67,
+            175,
+            58.33
+          ],
+          "text": "同为骨架",
+          "textPreview": "同为骨架",
+          "fillColor": "#FDE9E8",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "同为骨架",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "同为骨架"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 33,
+          "row": 6,
+          "column": 3,
+          "bbox": [
+            459,
+            456.67,
+            170,
+            58.33
+          ],
+          "text": "−8.72M",
+          "textPreview": "−8.72M",
+          "fillColor": "#FDE9E8",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "−8.72M",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "−8.72M"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 34,
+          "row": 6,
+          "column": 4,
+          "bbox": [
+            629,
+            456.67,
+            170,
+            58.33
+          ],
+          "text": "口径不同",
+          "textPreview": "口径不同",
+          "fillColor": "#FDE9E8",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "口径不同",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "口径不同"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 35,
+          "row": 6,
+          "column": 5,
+          "bbox": [
+            799,
+            456.67,
+            180,
+            58.33
+          ],
+          "text": "+12.6 / —",
+          "textPreview": "+12.6 / —",
+          "fillColor": "#FDE9E8",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "+12.6 / —",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "+12.6 / —"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 36,
+          "row": 6,
+          "column": 6,
+          "bbox": [
+            979,
+            456.67,
+            257,
+            58.33
+          ],
+          "text": "小模型优势尚未转化为精度",
+          "textPreview": "小模型优势尚未转化为精度",
+          "fillColor": "#FDE9E8",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "小模型优势尚未转化为精度",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "小模型优势尚未转化为精度"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "order": 6,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/kf21wned",
+      "id": "6",
+      "name": "rect-zal7tj",
+      "bbox": [
+        44,
+        548,
+        1192,
+        83
+      ],
+      "geometry": "rect",
+      "fillColor": "#F2F3F5",
+      "lineWidth": 0
+    },
+    {
+      "order": 7,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/l0bip8fy",
+      "id": "7",
+      "name": "text-wwlxjv",
+      "bbox": [
+        66,
+        564,
+        1138,
+        52
+      ],
+      "geometry": "rect",
+      "text": "* 本项目按 B=1、T=128 本地 THOP 统计；† HyperSign 为论文报告值，输入长度与 FLOPs 口径可能不同。\n因此只比较数量级，不做严格效率排名。",
+      "textPreview": "* 本项目按 B=1、T=128 本地 THOP 统计；† HyperSign 为论文报告值，输入长度与 FLOPs 口径可能不同。 | 因此只比较数量级，不做严格效率排名。",
+      "resolvedFontSize": 17,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 17,
+        "typeface": "Microsoft YaHei",
+        "color": "#5D6673",
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "shrinkText",
+        "autoFitScale": 1,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 2,
+        "lines": [
+          {
+            "index": 1,
+            "text": "* 本项目按 B=1、T=128 本地 THOP 统计；† HyperSign 为论文报告值，输入长度与 FLOPs 口径可能不同。"
+          },
+          {
+            "index": 2,
+            "text": "因此只比较数量级，不做严格效率排名。"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "* 本项目按 B=1、T=128 本地 THOP 统计；† HyperSign 为论文报告值，输入长度与 FLOPs 口径可能不同。",
+          "resolvedTextStyle": {
+            "fontSize": 17,
+            "typeface": "Microsoft YaHei",
+            "color": "#5D6673",
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "* 本项目按 B=1、T=128 本地 THOP 统计；† HyperSign 为论文报告值，输入长度与 FLOPs 口径可能不同。",
+              "fontSize": 17,
+              "typeface": "Microsoft YaHei",
+              "color": "#5D6673",
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        },
+        {
+          "index": 2,
+          "text": "因此只比较数量级，不做严格效率排名。",
+          "resolvedTextStyle": {
+            "fontSize": 17,
+            "typeface": "Microsoft YaHei",
+            "color": "#5D6673",
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "因此只比较数量级，不做严格效率排名。",
+              "fontSize": 17,
+              "typeface": "Microsoft YaHei",
+              "color": "#5D6673",
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    }
+  ],
+  "composeRuns": []
+}

@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "complete": true,
+  "device": "10AFC42P0A001X0",
+  "mode": "features",
+  "split": "test",
+  "requested_samples": 10,
+  "completed_samples": 10,
+  "torch_threads": 4,
+  "summary": {
+    "total_samples": 10,
+    "successful_samples": 10,
+    "failed_samples": 0,
+    "failure_rate": 0.0,
+    "reference_tokens": 53,
+    "substitutions": 5,
+    "deletions": 3,
+    "insertions": 2,
+    "wer": 0.18867924528301888,
+    "evaluated_exact_sentence_accuracy": 0.2,
+    "overall_exact_sentence_accuracy": 0.2,
+    "latency_ms": {
+      "mean": 737.5,
+      "p50": 697.0,
+      "p95": 1106.45,
+      "min": 439.0,
+      "max": 1115.0
+    }
+  },
+  "records": [
+    {
+      "confidence": 0.52358884,
+      "inference_ms": 923,
+      "latency_ms": 924,
+      "prediction": "他 今天 年龄 多少",
+      "preprocessing_ms": 0,
+      "reference": "他 今天 年龄 4",
+      "sample_id": "S000020_P0004_T00",
+      "segment_count": 1,
+      "token_ids": [
+        5,
+        28,
+        198,
+        64
+      ]
+    },
+    {
+      "confidence": 0.59553343,
+      "inference_ms": 438,
+      "latency_ms": 439,
+      "prediction": "今天 多少",
+      "preprocessing_ms": 0,
+      "reference": "今天 星期 多少",
+      "sample_id": "S000040_P0008_T00",
+      "segment_count": 1,
+      "token_ids": [
+        28,
+        64
+      ]
+    },
+    {
+      "confidence": 0.59751624,
+      "inference_ms": 636,
+      "latency_ms": 637,
+      "prediction": "今天 我 想 面条",
+      "preprocessing_ms": 0,
+      "reference": "今天 我 想 面",
+      "sample_id": "S000054_P0008_T00",
+      "segment_count": 1,
+      "token_ids": [
+        28,
+        4,
+        20,
+        834
+      ]
+    },
+    {
+      "confidence": 0.37544096,
+      "inference_ms": 709,
+      "latency_ms": 711,
+      "prediction": "你 小 张 什么 时间 认识",
+      "preprocessing_ms": 0,
+      "reference": "你 小 张 什么 时间 认识",
+      "sample_id": "S000153_P0000_T00",
+      "segment_count": 1,
+      "token_ids": [
+        6,
+        34,
+        405,
+        22,
+        30,
+        255
+      ]
+    },
+    {
+      "confidence": 0.48324272,
+      "inference_ms": 1095,
+      "latency_ms": 1096,
+      "prediction": "买 我 要 买 椅子 你 去",
+      "preprocessing_ms": 0,
+      "reference": "超市 我 要 买 椅子 你 去",
+      "sample_id": "S000185_P0004_T00",
+      "segment_count": 1,
+      "token_ids": [
+        35,
+        4,
+        13,
+        35,
+        760,
+        6,
+        19
+      ]
+    },
+    {
+      "confidence": 0.51900667,
+      "inference_ms": 1115,
+      "latency_ms": 1115,
+      "prediction": "超市 我 要 买 椅子 他",
+      "preprocessing_ms": 0,
+      "reference": "超市 我 要 买 椅子 你 去",
+      "sample_id": "S000185_P0008_T00",
+      "segment_count": 1,
+      "token_ids": [
+        147,
+        4,
+        13,
+        35,
+        760,
+        5
+      ]
+    },
+    {
+      "confidence": 0.5106064,
+      "inference_ms": 539,
+      "latency_ms": 540,
+      "prediction": "下午 你 做 什么",
+      "preprocessing_ms": 0,
+      "reference": "下午 他们 要 做 什么",
+      "sample_id": "S000195_P0004_T00",
+      "segment_count": 1,
+      "token_ids": [
+        447,
+        6,
+        31,
+        22
+      ]
+    },
+    {
+      "confidence": 0.501273,
+      "inference_ms": 764,
+      "latency_ms": 765,
+      "prediction": "椅子 他们 想 什么 时间 去 买",
+      "preprocessing_ms": 0,
+      "reference": "椅子 他们 想 什么 时间 去 买",
+      "sample_id": "S000196_P0008_T00",
+      "segment_count": 1,
+      "token_ids": [
+        760,
+        54,
+        20,
+        22,
+        30,
+        19,
+        35
+      ]
+    },
+    {
+      "confidence": 0.48583335,
+      "inference_ms": 683,
+      "latency_ms": 683,
+      "prediction": "我 每天 早 旅游 6 起床",
+      "preprocessing_ms": 0,
+      "reference": "我 每天 早 6 起床",
+      "sample_id": "S000201_P0000_T00",
+      "segment_count": 1,
+      "token_ids": [
+        4,
+        96,
+        78,
+        98,
+        328,
+        464
+      ]
+    },
+    {
+      "confidence": 0.51348877,
+      "inference_ms": 464,
+      "latency_ms": 465,
+      "prediction": "他 每天 每天 来 累 多",
+      "preprocessing_ms": 0,
+      "reference": "他 每天 来 累 多",
+      "sample_id": "S000213_P0004_T00",
+      "segment_count": 1,
+      "token_ids": [
+        5,
+        96,
+        96,
+        58,
+        335,
+        10
+      ]
+    }
+  ]
+}

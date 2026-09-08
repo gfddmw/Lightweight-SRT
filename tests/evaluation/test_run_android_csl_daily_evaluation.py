@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import subprocess
 import sys
 
@@ -62,6 +63,7 @@ def test_instrumentation_command_targets_private_manifest_and_result_paths():
         serial="phone",
         manifest_path="/data/user/0/com.example.srt_app/files/device_eval/batch/manifest.json",
         output_path="/data/user/0/com.example.srt_app/files/device_eval/batch/results.json",
+        torch_threads=3,
     )
 
     assert command[:3] == ["adb", "-s", "phone"]
@@ -72,6 +74,7 @@ def test_instrumentation_command_targets_private_manifest_and_result_paths():
     assert "-r" not in command
     assert "manifestPath" in command
     assert "outputPath" in command
+    assert command[command.index("torchThreads") + 1] == "3"
 
 
 def test_cli_help_runs_when_invoked_as_a_script_from_another_directory(tmp_path):
@@ -191,6 +194,29 @@ def test_cli_accepts_whole_clip_aligned_video_sequence_mode(monkeypatch):
     assert runner._parse_args().video_sequence_mode == "whole_clip_aligned"
 
 
+def test_cli_uses_optimized_video_task_intervals(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["runner"])
+
+    args = runner._parse_args()
+
+    assert args.video_pose_interval == 3
+    assert args.video_face_interval == 5
+
+
+def test_cli_accepts_feature_alignment_output_directory(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["runner", "--feature-alignment-dir", str(tmp_path)],
+    )
+
+    assert runner._parse_args().feature_alignment_dir == tmp_path
+
+
+def test_feature_dump_filename_cannot_escape_output_directory():
+    assert runner.safe_feature_dump_name("sample/id\\unsafe") == "sample_id_unsafe"
+
+
 def test_timeout_retry_restarts_the_operation_and_returns_the_success():
     calls = 0
     retries = []
@@ -232,6 +258,7 @@ def test_checkpoint_is_written_after_a_completed_sample(tmp_path):
         requested_samples=3,
         records=records,
         complete=False,
+        torch_threads=4,
     )
 
     import json
@@ -240,7 +267,235 @@ def test_checkpoint_is_written_after_a_completed_sample(tmp_path):
     assert payload["complete"] is False
     assert payload["completed_samples"] == 1
     assert payload["requested_samples"] == 3
+    assert payload["torch_threads"] == 4
     assert payload["records"] == records
+
+
+def test_resume_rejects_incompatible_torch_thread_configuration(tmp_path):
+    output = tmp_path / "evaluation.json"
+    output.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "complete": False,
+                "mode": "features",
+                "split": "test",
+                "requested_samples": 1,
+                "torch_threads": 2,
+                "records": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Torch thread count"):
+        runner.load_resume_records(
+            output,
+            mode="features",
+            split="test",
+            video_sequence_mode="endpoint",
+            samples=[EvaluationSample("a", "A", tmp_path / "a.npy")],
+            torch_threads=4,
+        )
+
+
+def test_resume_rejects_legacy_checkpoint_without_torch_thread_configuration(tmp_path):
+    output = tmp_path / "evaluation.json"
+    output.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "complete": False,
+                "mode": "features",
+                "split": "test",
+                "requested_samples": 1,
+                "records": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="missing Torch thread count"):
+        runner.load_resume_records(
+            output,
+            mode="features",
+            split="test",
+            video_sequence_mode="endpoint",
+            samples=[EvaluationSample("a", "A", tmp_path / "a.npy")],
+        )
+
+
+def test_resume_loads_a_compatible_prefix_in_dataset_order(tmp_path):
+    output = tmp_path / "evaluation.json"
+    output.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "complete": False,
+                "mode": "video",
+                "split": "test",
+                "requested_samples": 3,
+                "torch_threads": None,
+                "video_sequence_mode": "whole_clip_aligned",
+                "records": [
+                    {
+                        "sample_id": "a",
+                        "reference": "A",
+                        "prediction": "A",
+                        "latency_ms": 10,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    samples = [
+        EvaluationSample("a", "A", tmp_path / "a.mp4"),
+        EvaluationSample("b", "B", tmp_path / "b.mp4"),
+        EvaluationSample("c", "C", tmp_path / "c.mp4"),
+    ]
+
+    records = runner.load_resume_records(
+        output,
+        mode="video",
+        split="test",
+        video_sequence_mode="whole_clip_aligned",
+        samples=samples,
+    )
+
+    assert [record["sample_id"] for record in records] == ["a"]
+
+
+def test_resume_rejects_incompatible_sequence_mode(tmp_path):
+    output = tmp_path / "evaluation.json"
+    output.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "complete": False,
+                "mode": "video",
+                "split": "test",
+                "requested_samples": 1,
+                "torch_threads": None,
+                "video_sequence_mode": "endpoint",
+                "records": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="sequence mode"):
+        runner.load_resume_records(
+            output,
+            mode="video",
+            split="test",
+            video_sequence_mode="whole_clip_aligned",
+            samples=[EvaluationSample("a", "A", tmp_path / "a.mp4")],
+        )
+
+
+@pytest.mark.parametrize(
+    ("field", "requested", "message"),
+    [
+        ("video_target_fps", 12.0, "target FPS"),
+        ("video_pose_interval", 3, "pose interval"),
+        ("video_face_interval", 5, "face interval"),
+        ("hand_detection_confidence", 0.4, "hand detection confidence"),
+    ],
+)
+def test_resume_rejects_incompatible_frontend_configuration(
+    tmp_path,
+    field,
+    requested,
+    message,
+):
+    output = tmp_path / "evaluation.json"
+    checkpoint = {
+        "schema_version": 1,
+        "complete": False,
+        "mode": "video",
+        "split": "test",
+        "requested_samples": 1,
+        "torch_threads": None,
+        "video_sequence_mode": "endpoint",
+        "video_target_fps": 15.0,
+        "video_pose_interval": 4,
+        "video_face_interval": 6,
+        "hand_detection_confidence": 0.5,
+        "records": [],
+    }
+    output.write_text(json.dumps(checkpoint), encoding="utf-8")
+    arguments = {
+        "video_target_fps": checkpoint["video_target_fps"],
+        "video_pose_interval": checkpoint["video_pose_interval"],
+        "video_face_interval": checkpoint["video_face_interval"],
+        "hand_detection_confidence": checkpoint["hand_detection_confidence"],
+    }
+    arguments[field] = requested
+
+    with pytest.raises(ValueError, match=message):
+        runner.load_resume_records(
+            output,
+            mode="video",
+            split="test",
+            video_sequence_mode="endpoint",
+            samples=[EvaluationSample("a", "A", tmp_path / "a.mp4")],
+            **arguments,
+        )
+
+
+def test_video_checkpoint_records_frontend_configuration(tmp_path):
+    output = tmp_path / "evaluation.json"
+
+    runner.write_evaluation_checkpoint(
+        output=output,
+        serial="phone",
+        mode="video",
+        split="test",
+        requested_samples=1,
+        records=[
+            {
+                "sample_id": "sample",
+                "reference": "a",
+                "prediction": "a",
+                "latency_ms": 10,
+            }
+        ],
+        complete=True,
+        video_sequence_mode="whole_clip_aligned",
+        video_target_fps=12.0,
+        video_pose_interval=3,
+        video_face_interval=5,
+        hand_detection_confidence=0.4,
+    )
+
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert payload["video_target_fps"] == 12.0
+    assert payload["video_pose_interval"] == 3
+    assert payload["video_face_interval"] == 5
+    assert payload["hand_detection_confidence"] == 0.4
+
+
+def test_cli_accepts_resume(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["runner", "--resume"])
+
+    assert runner._parse_args().resume is True
+
+
+def test_cli_accepts_hand_detection_confidence(monkeypatch):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["runner", "--hand-detection-confidence", "0.4"],
+    )
+
+    assert runner._parse_args().hand_detection_confidence == 0.4
+
+
+def test_cli_accepts_torch_thread_override(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["runner", "--torch-threads", "4"])
+
+    assert runner._parse_args().torch_threads == 4
 
 
 def test_video_checkpoint_records_sequence_mode(tmp_path):

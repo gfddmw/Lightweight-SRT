@@ -1,0 +1,1138 @@
+{
+  "schema": "openai.presentation.layout/v4",
+  "unit": "px",
+  "slide": {
+    "aid": "sl/4sn4gv",
+    "id": "4sn4gv",
+    "slide": 7,
+    "layoutId": "c773de5d-7606-44e2-b30f-0f93759060b9",
+    "layoutName": "Title Slide",
+    "layoutType": "title",
+    "masterLayoutId": "fa51165b-f3b5-4a7d-aa8d-f21e4a6de935",
+    "masterLayoutName": "Master",
+    "backgroundColor": "#FFFFFF",
+    "frame": {
+      "left": 0,
+      "top": 0,
+      "width": 1280,
+      "height": 720
+    }
+  },
+  "theme": {
+    "colorSchemeName": "ChatGPT",
+    "colors": {
+      "accent1": "#156082",
+      "accent2": "#E97132",
+      "accent3": "#196B24",
+      "accent4": "#0F9ED5",
+      "accent5": "#A02B93",
+      "accent6": "#4EA72E",
+      "bg1": "#FFFFFF",
+      "bg2": "#000000",
+      "tx1": "#1F1F1F",
+      "tx2": "#FFFFFF",
+      "dk1": "#000000",
+      "lt1": "#FFFFFF",
+      "dk2": "#0E2841",
+      "lt2": "#E8E8E8",
+      "hlink": "#467886",
+      "folHlink": "#96607D"
+    },
+    "typefaces": [
+      "Microsoft YaHei"
+    ]
+  },
+  "inheritedLayers": [
+    {
+      "scope": "layout",
+      "id": "c773de5d-7606-44e2-b30f-0f93759060b9",
+      "name": "Title Slide",
+      "type": "title",
+      "parentLayoutId": "fa51165b-f3b5-4a7d-aa8d-f21e4a6de935",
+      "elements": []
+    },
+    {
+      "scope": "master",
+      "id": "fa51165b-f3b5-4a7d-aa8d-f21e4a6de935",
+      "name": "Master",
+      "type": "master",
+      "elements": []
+    }
+  ],
+  "elements": [
+    {
+      "order": 1,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/4jexw3e9",
+      "id": "1",
+      "name": "text-5h5t4e",
+      "bbox": [
+        44,
+        25,
+        500,
+        24
+      ],
+      "geometry": "rect",
+      "text": "CSL-DAILY · DEVELOPMENT REVIEW",
+      "textPreview": "CSL-DAILY · DEVELOPMENT REVIEW",
+      "resolvedFontSize": 12,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 14,
+        "typeface": "Microsoft YaHei",
+        "color": "#1459B8",
+        "bold": true,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "shrinkText",
+        "autoFitScale": 0.86,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "CSL-DAILY · DEVELOPMENT REVIEW"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "CSL-DAILY · DEVELOPMENT REVIEW",
+          "resolvedTextStyle": {
+            "fontSize": 14,
+            "typeface": "Microsoft YaHei",
+            "color": "#1459B8",
+            "bold": true,
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "CSL-DAILY · DEVELOPMENT REVIEW",
+              "fontSize": 14,
+              "typeface": "Microsoft YaHei",
+              "color": "#1459B8",
+              "bold": true,
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 2,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/ji5gnyxo",
+      "id": "2",
+      "name": "slide-7-title",
+      "bbox": [
+        44,
+        55,
+        1160,
+        64
+      ],
+      "geometry": "rect",
+      "text": "Lite-TCN 减少了 11.9% 参数，却几乎没有降低整网计算量",
+      "textPreview": "Lite-TCN 减少了 11.9% 参数，却几乎没有降低整网计算量",
+      "resolvedFontSize": 43,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 43,
+        "typeface": "Microsoft YaHei",
+        "color": "#0B0D10",
+        "bold": true,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "shrinkText",
+        "autoFitScale": 1,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "Lite-TCN 减少了 11.9% 参数，却几乎没有降低整网计算量"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "Lite-TCN 减少了 11.9% 参数，却几乎没有降低整网计算量",
+          "resolvedTextStyle": {
+            "fontSize": 43,
+            "typeface": "Microsoft YaHei",
+            "color": "#0B0D10",
+            "bold": true,
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "Lite-TCN 减少了 11.9% 参数，却几乎没有降低整网计算量",
+              "fontSize": 43,
+              "typeface": "Microsoft YaHei",
+              "color": "#0B0D10",
+              "bold": true,
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 3,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/ihwfutw3",
+      "id": "3",
+      "name": "rect-ssbee5",
+      "bbox": [
+        44,
+        126,
+        1192,
+        1
+      ],
+      "geometry": "rect",
+      "fillColor": "#B8BCC4",
+      "lineWidth": 0
+    },
+    {
+      "order": 4,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/hgnylofi",
+      "id": "4",
+      "name": "text-8jz3cc",
+      "bbox": [
+        1183,
+        677,
+        52,
+        18
+      ],
+      "geometry": "rect",
+      "text": "07",
+      "textPreview": "07",
+      "resolvedFontSize": 7,
+      "resolvedTextStyle": {
+        "anchor": 3,
+        "fontSize": 12,
+        "typeface": "Microsoft YaHei",
+        "color": "#5D6673",
+        "alignment": "right",
+        "verticalAlignment": "bottom",
+        "autoFit": "shrinkText",
+        "autoFitScale": 0.58,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "07"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "07",
+          "resolvedTextStyle": {
+            "fontSize": 12,
+            "typeface": "Microsoft YaHei",
+            "color": "#5D6673",
+            "alignment": "right"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "07",
+              "fontSize": 12,
+              "typeface": "Microsoft YaHei",
+              "color": "#5D6673",
+              "alignment": "right"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 5,
+      "kind": "table",
+      "scope": "slide",
+      "aid": "tb/t0ru5ory",
+      "id": "5",
+      "bbox": [
+        44,
+        175,
+        1192,
+        255
+      ],
+      "text": "方案 | 参数量 | 实际文件 | MACs@T128 | Dev WER | 结论\nLegacy（已部署） | 19.68M | 79.09 MB PTL | 20.26G | 40.96% greedy | 当前稳定基线\nLite-TCN 384 | 17.34M | 70.29 MB ckpt | 20.19G | 42.79% greedy | 小了，但精度退化\n变化 | −11.9% | −11.1% | −0.37% | +1.82 点 | 计算瓶颈不在 adapter",
+      "textPreview": "方案 | 参数量 | 实际文件 | MACs@T128 | Dev WER | 结论 | Legacy（已部署） | 19.68M | 79.09 MB PTL | 20.26G | 40.96% greedy | 当前稳定基线 | Lite-TCN 384 | 17.34...",
+      "rows": 4,
+      "cols": 6,
+      "cells": [
+        {
+          "index": 1,
+          "row": 1,
+          "column": 1,
+          "bbox": [
+            44,
+            175,
+            220,
+            63.75
+          ],
+          "text": "方案",
+          "textPreview": "方案",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "方案",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "方案"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "row": 1,
+          "column": 2,
+          "bbox": [
+            264,
+            175,
+            170,
+            63.75
+          ],
+          "text": "参数量",
+          "textPreview": "参数量",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "参数量",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "参数量"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "row": 1,
+          "column": 3,
+          "bbox": [
+            434,
+            175,
+            170,
+            63.75
+          ],
+          "text": "实际文件",
+          "textPreview": "实际文件",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "实际文件",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "实际文件"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "row": 1,
+          "column": 4,
+          "bbox": [
+            604,
+            175,
+            180,
+            63.75
+          ],
+          "text": "MACs@T128",
+          "textPreview": "MACs@T128",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "MACs@T128",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "MACs@T128"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "row": 1,
+          "column": 5,
+          "bbox": [
+            784,
+            175,
+            180,
+            63.75
+          ],
+          "text": "Dev WER",
+          "textPreview": "Dev WER",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Dev WER",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Dev WER"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 6,
+          "row": 1,
+          "column": 6,
+          "bbox": [
+            964,
+            175,
+            272,
+            63.75
+          ],
+          "text": "结论",
+          "textPreview": "结论",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "结论",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "结论"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 7,
+          "row": 2,
+          "column": 1,
+          "bbox": [
+            44,
+            238.75,
+            220,
+            63.75
+          ],
+          "text": "Legacy（已部署）",
+          "textPreview": "Legacy（已部署）",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Legacy（已部署）",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Legacy（已部署）"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 8,
+          "row": 2,
+          "column": 2,
+          "bbox": [
+            264,
+            238.75,
+            170,
+            63.75
+          ],
+          "text": "19.68M",
+          "textPreview": "19.68M",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "19.68M",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "19.68M"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 9,
+          "row": 2,
+          "column": 3,
+          "bbox": [
+            434,
+            238.75,
+            170,
+            63.75
+          ],
+          "text": "79.09 MB PTL",
+          "textPreview": "79.09 MB PTL",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "79.09 MB PTL",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "79.09 MB PTL"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 10,
+          "row": 2,
+          "column": 4,
+          "bbox": [
+            604,
+            238.75,
+            180,
+            63.75
+          ],
+          "text": "20.26G",
+          "textPreview": "20.26G",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "20.26G",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "20.26G"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 11,
+          "row": 2,
+          "column": 5,
+          "bbox": [
+            784,
+            238.75,
+            180,
+            63.75
+          ],
+          "text": "40.96% greedy",
+          "textPreview": "40.96% greedy",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "40.96% greedy",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "40.96% greedy"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 12,
+          "row": 2,
+          "column": 6,
+          "bbox": [
+            964,
+            238.75,
+            272,
+            63.75
+          ],
+          "text": "当前稳定基线",
+          "textPreview": "当前稳定基线",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "当前稳定基线",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "当前稳定基线"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 13,
+          "row": 3,
+          "column": 1,
+          "bbox": [
+            44,
+            302.5,
+            220,
+            63.75
+          ],
+          "text": "Lite-TCN 384",
+          "textPreview": "Lite-TCN 384",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Lite-TCN 384",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Lite-TCN 384"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 14,
+          "row": 3,
+          "column": 2,
+          "bbox": [
+            264,
+            302.5,
+            170,
+            63.75
+          ],
+          "text": "17.34M",
+          "textPreview": "17.34M",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "17.34M",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "17.34M"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 15,
+          "row": 3,
+          "column": 3,
+          "bbox": [
+            434,
+            302.5,
+            170,
+            63.75
+          ],
+          "text": "70.29 MB ckpt",
+          "textPreview": "70.29 MB ckpt",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "70.29 MB ckpt",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "70.29 MB ckpt"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 16,
+          "row": 3,
+          "column": 4,
+          "bbox": [
+            604,
+            302.5,
+            180,
+            63.75
+          ],
+          "text": "20.19G",
+          "textPreview": "20.19G",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "20.19G",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "20.19G"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 17,
+          "row": 3,
+          "column": 5,
+          "bbox": [
+            784,
+            302.5,
+            180,
+            63.75
+          ],
+          "text": "42.79% greedy",
+          "textPreview": "42.79% greedy",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "42.79% greedy",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "42.79% greedy"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 18,
+          "row": 3,
+          "column": 6,
+          "bbox": [
+            964,
+            302.5,
+            272,
+            63.75
+          ],
+          "text": "小了，但精度退化",
+          "textPreview": "小了，但精度退化",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "小了，但精度退化",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "小了，但精度退化"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 19,
+          "row": 4,
+          "column": 1,
+          "bbox": [
+            44,
+            366.25,
+            220,
+            63.75
+          ],
+          "text": "变化",
+          "textPreview": "变化",
+          "fillColor": "#FFF1E0",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "变化",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "变化"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 20,
+          "row": 4,
+          "column": 2,
+          "bbox": [
+            264,
+            366.25,
+            170,
+            63.75
+          ],
+          "text": "−11.9%",
+          "textPreview": "−11.9%",
+          "fillColor": "#FFF1E0",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "−11.9%",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "−11.9%"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 21,
+          "row": 4,
+          "column": 3,
+          "bbox": [
+            434,
+            366.25,
+            170,
+            63.75
+          ],
+          "text": "−11.1%",
+          "textPreview": "−11.1%",
+          "fillColor": "#FFF1E0",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "−11.1%",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "−11.1%"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 22,
+          "row": 4,
+          "column": 4,
+          "bbox": [
+            604,
+            366.25,
+            180,
+            63.75
+          ],
+          "text": "−0.37%",
+          "textPreview": "−0.37%",
+          "fillColor": "#FFF1E0",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "−0.37%",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "−0.37%"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 23,
+          "row": 4,
+          "column": 5,
+          "bbox": [
+            784,
+            366.25,
+            180,
+            63.75
+          ],
+          "text": "+1.82 点",
+          "textPreview": "+1.82 点",
+          "fillColor": "#FFF1E0",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "+1.82 点",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "+1.82 点"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 24,
+          "row": 4,
+          "column": 6,
+          "bbox": [
+            964,
+            366.25,
+            272,
+            63.75
+          ],
+          "text": "计算瓶颈不在 adapter",
+          "textPreview": "计算瓶颈不在 adapter",
+          "fillColor": "#FFF1E0",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "计算瓶颈不在 adapter",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "计算瓶颈不在 adapter"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "order": 6,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/velgjexs",
+      "id": "6",
+      "name": "rect-j4krem",
+      "bbox": [
+        44,
+        466,
+        1192,
+        150
+      ],
+      "geometry": "rect",
+      "fillColor": "#F2F3F5",
+      "lineWidth": 0
+    },
+    {
+      "order": 7,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/udcfq9w7",
+      "id": "7",
+      "name": "text-vy84zi",
+      "bbox": [
+        70,
+        491,
+        160,
+        35
+      ],
+      "geometry": "rect",
+      "text": "结构变化",
+      "textPreview": "结构变化",
+      "resolvedFontSize": 21.17,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 25,
+        "typeface": "Microsoft YaHei",
+        "color": "#0B0D10",
+        "bold": true,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "shrinkText",
+        "autoFitScale": 0.85,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "结构变化"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "结构变化",
+          "resolvedTextStyle": {
+            "fontSize": 25,
+            "typeface": "Microsoft YaHei",
+            "color": "#0B0D10",
+            "bold": true,
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "结构变化",
+              "fontSize": 25,
+              "typeface": "Microsoft YaHei",
+              "color": "#0B0D10",
+              "bold": true,
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 8,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/1c7yxsv2",
+      "id": "8",
+      "name": "text-f2k2ne",
+      "bbox": [
+        244,
+        488,
+        930,
+        42
+      ],
+      "geometry": "rect",
+      "text": "768 → 384 投影 → 6 个深度可分离 TCN 块（dilation 1/2/4/8/16/1）→ 1024",
+      "textPreview": "768 → 384 投影 → 6 个深度可分离 TCN 块（dilation 1/2/4/8/16/1）→ 1024",
+      "resolvedFontSize": 23,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 23,
+        "typeface": "Microsoft YaHei",
+        "color": "#1459B8",
+        "bold": true,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "shrinkText",
+        "autoFitScale": 1,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "768 → 384 投影 → 6 个深度可分离 TCN 块（dilation 1/2/4/8/16/1）→ 1024"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "768 → 384 投影 → 6 个深度可分离 TCN 块（dilation 1/2/4/8/16/1）→ 1024",
+          "resolvedTextStyle": {
+            "fontSize": 23,
+            "typeface": "Microsoft YaHei",
+            "color": "#1459B8",
+            "bold": true,
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "768 → 384 投影 → 6 个深度可分离 TCN 块（dilation 1/2/4/8/16/1）→ 1024",
+              "fontSize": 23,
+              "typeface": "Microsoft YaHei",
+              "color": "#1459B8",
+              "bold": true,
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 9,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/gbyh4neh",
+      "id": "9",
+      "name": "text-rj7rmp",
+      "bbox": [
+        244,
+        548,
+        930,
+        42
+      ],
+      "geometry": "rect",
+      "text": "感受野 65 个输出步 ≈ 260 个输入帧；但 ST-GCN 编码器仍占 Lite 模型 79% 参数，并主导计算。",
+      "textPreview": "感受野 65 个输出步 ≈ 260 个输入帧；但 ST-GCN 编码器仍占 Lite 模型 79% 参数，并主导计算。",
+      "resolvedFontSize": 20.91,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 21,
+        "typeface": "Microsoft YaHei",
+        "color": "#5D6673",
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "shrinkText",
+        "autoFitScale": 1,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "感受野 65 个输出步 ≈ 260 个输入帧；但 ST-GCN 编码器仍占 Lite 模型 79% 参数，并主导计算。"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "感受野 65 个输出步 ≈ 260 个输入帧；但 ST-GCN 编码器仍占 Lite 模型 79% 参数，并主导计算。",
+          "resolvedTextStyle": {
+            "fontSize": 21,
+            "typeface": "Microsoft YaHei",
+            "color": "#5D6673",
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "感受野 65 个输出步 ≈ 260 个输入帧；但 ST-GCN 编码器仍占 Lite 模型 79% 参数，并主导计算。",
+              "fontSize": 21,
+              "typeface": "Microsoft YaHei",
+              "color": "#5D6673",
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    }
+  ],
+  "composeRuns": []
+}

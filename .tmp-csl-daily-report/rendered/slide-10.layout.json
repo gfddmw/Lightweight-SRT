@@ -1,0 +1,1008 @@
+{
+  "schema": "openai.presentation.layout/v4",
+  "unit": "px",
+  "slide": {
+    "aid": "sl/0e6uz4",
+    "id": "0e6uz4",
+    "slide": 10,
+    "layoutId": "c773de5d-7606-44e2-b30f-0f93759060b9",
+    "layoutName": "Title Slide",
+    "layoutType": "title",
+    "masterLayoutId": "fa51165b-f3b5-4a7d-aa8d-f21e4a6de935",
+    "masterLayoutName": "Master",
+    "backgroundColor": "#FFFFFF",
+    "frame": {
+      "left": 0,
+      "top": 0,
+      "width": 1280,
+      "height": 720
+    }
+  },
+  "theme": {
+    "colorSchemeName": "ChatGPT",
+    "colors": {
+      "accent1": "#156082",
+      "accent2": "#E97132",
+      "accent3": "#196B24",
+      "accent4": "#0F9ED5",
+      "accent5": "#A02B93",
+      "accent6": "#4EA72E",
+      "bg1": "#FFFFFF",
+      "bg2": "#000000",
+      "tx1": "#1F1F1F",
+      "tx2": "#FFFFFF",
+      "dk1": "#000000",
+      "lt1": "#FFFFFF",
+      "dk2": "#0E2841",
+      "lt2": "#E8E8E8",
+      "hlink": "#467886",
+      "folHlink": "#96607D"
+    },
+    "typefaces": [
+      "Microsoft YaHei"
+    ]
+  },
+  "inheritedLayers": [
+    {
+      "scope": "layout",
+      "id": "c773de5d-7606-44e2-b30f-0f93759060b9",
+      "name": "Title Slide",
+      "type": "title",
+      "parentLayoutId": "fa51165b-f3b5-4a7d-aa8d-f21e4a6de935",
+      "elements": []
+    },
+    {
+      "scope": "master",
+      "id": "fa51165b-f3b5-4a7d-aa8d-f21e4a6de935",
+      "name": "Master",
+      "type": "master",
+      "elements": []
+    }
+  ],
+  "elements": [
+    {
+      "order": 1,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/mtsvah07",
+      "id": "1",
+      "name": "text-6o92ow",
+      "bbox": [
+        44,
+        25,
+        500,
+        24
+      ],
+      "geometry": "rect",
+      "text": "CSL-DAILY · DEVELOPMENT REVIEW",
+      "textPreview": "CSL-DAILY · DEVELOPMENT REVIEW",
+      "resolvedFontSize": 12,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 14,
+        "typeface": "Microsoft YaHei",
+        "color": "#1459B8",
+        "bold": true,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "shrinkText",
+        "autoFitScale": 0.86,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "CSL-DAILY · DEVELOPMENT REVIEW"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "CSL-DAILY · DEVELOPMENT REVIEW",
+          "resolvedTextStyle": {
+            "fontSize": 14,
+            "typeface": "Microsoft YaHei",
+            "color": "#1459B8",
+            "bold": true,
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "CSL-DAILY · DEVELOPMENT REVIEW",
+              "fontSize": 14,
+              "typeface": "Microsoft YaHei",
+              "color": "#1459B8",
+              "bold": true,
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 2,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/9w3u5cjy",
+      "id": "2",
+      "name": "slide-10-title",
+      "bbox": [
+        44,
+        55,
+        1160,
+        64
+      ],
+      "geometry": "rect",
+      "text": "方法来源（二）：蒸馏、融合与端侧部署",
+      "textPreview": "方法来源（二）：蒸馏、融合与端侧部署",
+      "resolvedFontSize": 43,
+      "resolvedTextStyle": {
+        "anchor": 1,
+        "fontSize": 43,
+        "typeface": "Microsoft YaHei",
+        "color": "#0B0D10",
+        "bold": true,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "autoFit": "shrinkText",
+        "autoFitScale": 1,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "方法来源（二）：蒸馏、融合与端侧部署"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "方法来源（二）：蒸馏、融合与端侧部署",
+          "resolvedTextStyle": {
+            "fontSize": 43,
+            "typeface": "Microsoft YaHei",
+            "color": "#0B0D10",
+            "bold": true,
+            "alignment": "left"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "方法来源（二）：蒸馏、融合与端侧部署",
+              "fontSize": 43,
+              "typeface": "Microsoft YaHei",
+              "color": "#0B0D10",
+              "bold": true,
+              "alignment": "left"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 3,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/ovudc7id",
+      "id": "3",
+      "name": "rect-kemwsf",
+      "bbox": [
+        44,
+        126,
+        1192,
+        1
+      ],
+      "geometry": "rect",
+      "fillColor": "#B8BCC4",
+      "lineWidth": 0
+    },
+    {
+      "order": 4,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/zq1cz21w",
+      "id": "4",
+      "name": "text-1z6qzt",
+      "bbox": [
+        1183,
+        677,
+        52,
+        18
+      ],
+      "geometry": "rect",
+      "text": "10",
+      "textPreview": "10",
+      "resolvedFontSize": 7,
+      "resolvedTextStyle": {
+        "anchor": 3,
+        "fontSize": 12,
+        "typeface": "Microsoft YaHei",
+        "color": "#5D6673",
+        "alignment": "right",
+        "verticalAlignment": "bottom",
+        "autoFit": "shrinkText",
+        "autoFitScale": 0.58,
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "10"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "10",
+          "resolvedTextStyle": {
+            "fontSize": 12,
+            "typeface": "Microsoft YaHei",
+            "color": "#5D6673",
+            "alignment": "right"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "10",
+              "fontSize": 12,
+              "typeface": "Microsoft YaHei",
+              "color": "#5D6673",
+              "alignment": "right"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 5,
+      "kind": "table",
+      "scope": "slide",
+      "aid": "tb/j2tsjmdw",
+      "id": "5",
+      "bbox": [
+        44,
+        155,
+        1192,
+        476
+      ],
+      "text": "项目方法 | 目的 | 参考论文 | 当前结果\nCorrNet / CorrNet+ 教师 | 用 RGB 教师的时序相关性监督骨架学生 | Hu et al., CVPR 2023；2024 | 多种 frame/path KD 未稳定突破基线\nLogit / Feature KD | 把大模型软分布与表示压缩到学生 | Hinton et al., 2015 | 弱权重可用，过强容易拉高 WER\nN-best Sequence KD | 离线缓存教师候选序列并做置信过滤 | Kim & Rush, EMNLP 2016 | 40.87% Dev，未优于 UACD\nMPHF + UACD | 高阶部位融合与不确定性加权互蒸馏 | HyperSign, AAAI 2026 | 40.61% / 40.72%，小幅收益\nCheckpoint soup | 权重平均，不增加单模型推理成本 | Wortsman et al., ICML 2022 | 39.84% greedy，但未超过校准单模型\nMediaPipe Holistic | 端侧手、姿态、面部关键点提取 | Google Research, 2020 | 当前 93% 延迟来自前处理",
+      "textPreview": "项目方法 | 目的 | 参考论文 | 当前结果 | CorrNet / CorrNet+ 教师 | 用 RGB 教师的时序相关性监督骨架学生 | Hu et al., CVPR 2023；2024 | 多种 frame/path KD 未稳定突破基线 | Logit / F...",
+      "rows": 7,
+      "cols": 4,
+      "cells": [
+        {
+          "index": 1,
+          "row": 1,
+          "column": 1,
+          "bbox": [
+            44,
+            155,
+            245,
+            68
+          ],
+          "text": "项目方法",
+          "textPreview": "项目方法",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "项目方法",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "项目方法"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "row": 1,
+          "column": 2,
+          "bbox": [
+            289,
+            155,
+            350,
+            68
+          ],
+          "text": "目的",
+          "textPreview": "目的",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "目的",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "目的"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "row": 1,
+          "column": 3,
+          "bbox": [
+            639,
+            155,
+            230,
+            68
+          ],
+          "text": "参考论文",
+          "textPreview": "参考论文",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "参考论文",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "参考论文"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "row": 1,
+          "column": 4,
+          "bbox": [
+            869,
+            155,
+            367,
+            68
+          ],
+          "text": "当前结果",
+          "textPreview": "当前结果",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "当前结果",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "当前结果"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "row": 2,
+          "column": 1,
+          "bbox": [
+            44,
+            223,
+            245,
+            68
+          ],
+          "text": "CorrNet / CorrNet+ 教师",
+          "textPreview": "CorrNet / CorrNet+ 教师",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "CorrNet / CorrNet+ 教师",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "CorrNet / CorrNet+ 教师"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 6,
+          "row": 2,
+          "column": 2,
+          "bbox": [
+            289,
+            223,
+            350,
+            68
+          ],
+          "text": "用 RGB 教师的时序相关性监督骨架学生",
+          "textPreview": "用 RGB 教师的时序相关性监督骨架学生",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "用 RGB 教师的时序相关性监督骨架学生",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "用 RGB 教师的时序相关性监督骨架学生"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 7,
+          "row": 2,
+          "column": 3,
+          "bbox": [
+            639,
+            223,
+            230,
+            68
+          ],
+          "text": "Hu et al., CVPR 2023；2024",
+          "textPreview": "Hu et al., CVPR 2023；2024",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Hu et al., CVPR 2023；2024",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Hu et al., CVPR 2023；2024"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 8,
+          "row": 2,
+          "column": 4,
+          "bbox": [
+            869,
+            223,
+            367,
+            68
+          ],
+          "text": "多种 frame/path KD 未稳定突破基线",
+          "textPreview": "多种 frame/path KD 未稳定突破基线",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "多种 frame/path KD 未稳定突破基线",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "多种 frame/path KD 未稳定突破基线"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 9,
+          "row": 3,
+          "column": 1,
+          "bbox": [
+            44,
+            291,
+            245,
+            68
+          ],
+          "text": "Logit / Feature KD",
+          "textPreview": "Logit / Feature KD",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Logit / Feature KD",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Logit / Feature KD"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 10,
+          "row": 3,
+          "column": 2,
+          "bbox": [
+            289,
+            291,
+            350,
+            68
+          ],
+          "text": "把大模型软分布与表示压缩到学生",
+          "textPreview": "把大模型软分布与表示压缩到学生",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "把大模型软分布与表示压缩到学生",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "把大模型软分布与表示压缩到学生"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 11,
+          "row": 3,
+          "column": 3,
+          "bbox": [
+            639,
+            291,
+            230,
+            68
+          ],
+          "text": "Hinton et al., 2015",
+          "textPreview": "Hinton et al., 2015",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Hinton et al., 2015",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Hinton et al., 2015"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 12,
+          "row": 3,
+          "column": 4,
+          "bbox": [
+            869,
+            291,
+            367,
+            68
+          ],
+          "text": "弱权重可用，过强容易拉高 WER",
+          "textPreview": "弱权重可用，过强容易拉高 WER",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "弱权重可用，过强容易拉高 WER",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "弱权重可用，过强容易拉高 WER"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 13,
+          "row": 4,
+          "column": 1,
+          "bbox": [
+            44,
+            359,
+            245,
+            68
+          ],
+          "text": "N-best Sequence KD",
+          "textPreview": "N-best Sequence KD",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "N-best Sequence KD",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "N-best Sequence KD"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 14,
+          "row": 4,
+          "column": 2,
+          "bbox": [
+            289,
+            359,
+            350,
+            68
+          ],
+          "text": "离线缓存教师候选序列并做置信过滤",
+          "textPreview": "离线缓存教师候选序列并做置信过滤",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "离线缓存教师候选序列并做置信过滤",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "离线缓存教师候选序列并做置信过滤"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 15,
+          "row": 4,
+          "column": 3,
+          "bbox": [
+            639,
+            359,
+            230,
+            68
+          ],
+          "text": "Kim & Rush, EMNLP 2016",
+          "textPreview": "Kim & Rush, EMNLP 2016",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Kim & Rush, EMNLP 2016",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Kim & Rush, EMNLP 2016"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 16,
+          "row": 4,
+          "column": 4,
+          "bbox": [
+            869,
+            359,
+            367,
+            68
+          ],
+          "text": "40.87% Dev，未优于 UACD",
+          "textPreview": "40.87% Dev，未优于 UACD",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "40.87% Dev，未优于 UACD",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "40.87% Dev，未优于 UACD"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 17,
+          "row": 5,
+          "column": 1,
+          "bbox": [
+            44,
+            427,
+            245,
+            68
+          ],
+          "text": "MPHF + UACD",
+          "textPreview": "MPHF + UACD",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "MPHF + UACD",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "MPHF + UACD"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 18,
+          "row": 5,
+          "column": 2,
+          "bbox": [
+            289,
+            427,
+            350,
+            68
+          ],
+          "text": "高阶部位融合与不确定性加权互蒸馏",
+          "textPreview": "高阶部位融合与不确定性加权互蒸馏",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "高阶部位融合与不确定性加权互蒸馏",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "高阶部位融合与不确定性加权互蒸馏"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 19,
+          "row": 5,
+          "column": 3,
+          "bbox": [
+            639,
+            427,
+            230,
+            68
+          ],
+          "text": "HyperSign, AAAI 2026",
+          "textPreview": "HyperSign, AAAI 2026",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "HyperSign, AAAI 2026",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "HyperSign, AAAI 2026"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 20,
+          "row": 5,
+          "column": 4,
+          "bbox": [
+            869,
+            427,
+            367,
+            68
+          ],
+          "text": "40.61% / 40.72%，小幅收益",
+          "textPreview": "40.61% / 40.72%，小幅收益",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "40.61% / 40.72%，小幅收益",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "40.61% / 40.72%，小幅收益"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 21,
+          "row": 6,
+          "column": 1,
+          "bbox": [
+            44,
+            495,
+            245,
+            68
+          ],
+          "text": "Checkpoint soup",
+          "textPreview": "Checkpoint soup",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Checkpoint soup",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Checkpoint soup"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 22,
+          "row": 6,
+          "column": 2,
+          "bbox": [
+            289,
+            495,
+            350,
+            68
+          ],
+          "text": "权重平均，不增加单模型推理成本",
+          "textPreview": "权重平均，不增加单模型推理成本",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "权重平均，不增加单模型推理成本",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "权重平均，不增加单模型推理成本"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 23,
+          "row": 6,
+          "column": 3,
+          "bbox": [
+            639,
+            495,
+            230,
+            68
+          ],
+          "text": "Wortsman et al., ICML 2022",
+          "textPreview": "Wortsman et al., ICML 2022",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Wortsman et al., ICML 2022",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Wortsman et al., ICML 2022"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 24,
+          "row": 6,
+          "column": 4,
+          "bbox": [
+            869,
+            495,
+            367,
+            68
+          ],
+          "text": "39.84% greedy，但未超过校准单模型",
+          "textPreview": "39.84% greedy，但未超过校准单模型",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "39.84% greedy，但未超过校准单模型",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "39.84% greedy，但未超过校准单模型"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 25,
+          "row": 7,
+          "column": 1,
+          "bbox": [
+            44,
+            563,
+            245,
+            68
+          ],
+          "text": "MediaPipe Holistic",
+          "textPreview": "MediaPipe Holistic",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "MediaPipe Holistic",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "MediaPipe Holistic"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 26,
+          "row": 7,
+          "column": 2,
+          "bbox": [
+            289,
+            563,
+            350,
+            68
+          ],
+          "text": "端侧手、姿态、面部关键点提取",
+          "textPreview": "端侧手、姿态、面部关键点提取",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "端侧手、姿态、面部关键点提取",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "端侧手、姿态、面部关键点提取"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 27,
+          "row": 7,
+          "column": 3,
+          "bbox": [
+            639,
+            563,
+            230,
+            68
+          ],
+          "text": "Google Research, 2020",
+          "textPreview": "Google Research, 2020",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "Google Research, 2020",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "Google Research, 2020"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 28,
+          "row": 7,
+          "column": 4,
+          "bbox": [
+            869,
+            563,
+            367,
+            68
+          ],
+          "text": "当前 93% 延迟来自前处理",
+          "textPreview": "当前 93% 延迟来自前处理",
+          "paragraphs": [
+            {
+              "index": 1,
+              "text": "当前 93% 延迟来自前处理",
+              "runs": [
+                {
+                  "index": 1,
+                  "text": "当前 93% 延迟来自前处理"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "composeRuns": []
+}

@@ -53,7 +53,7 @@
     <string name="header_visuals">Visuals &amp; Performance</string>
     <string name="show_skeleton_overlay">Show Skeleton Overlay</string>
     <string name="show_skeleton_subtitle">Draw real-time hand keypoints on camera</string>
-    <string name="confidence_threshold">Confidence Threshold</string>
+    <string name="confidence_threshold">Hand Detection Confidence</string>
     <string name="confidence_subtitle">Minimum probability for detection</string>
     
     <string name="header_about">About</string>

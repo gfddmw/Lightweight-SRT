@@ -18,12 +18,16 @@ holistic77 joints → PyTorch Lite → CTC prefix beam → gloss 序列
 `video` 模式读取 `data/CSL/video/*.mp4`，在手机上执行：
 
 ```text
-原始视频 → MediaMetadataRetriever → MediaPipe hand/pose/face
+原始视频 → MediaCodec 顺序解码 → 10–15 FPS 抽帧
+        → MediaPipe hand/pose/face（默认 1/3/5 帧频）
         → 77 点组装 → 30 FPS 重采样 → 端点检测/序列缓冲
         → PyTorch Lite → CTC prefix beam → gloss 序列
 ```
 
-视频 EOF 会强制刷新最后一段；若端点检测将一个视频切成多段，各段预测按时间顺序拼接。
+生产端点评测会对 body、左右手和 face 分部位执行因果缺失填充。短暂丢手不会立即
+切断句子；手部最多保持 800 ms，body/face 最多保持 500 ms，然后仍由 700 ms
+稳定端点规则完成句子。视频 EOF 会强制刷新最后一段；若端点检测将一个视频切成
+多段，各段预测按时间顺序拼接。
 
 ## 前置条件
 
@@ -52,12 +56,67 @@ python scripts/evaluation/run_android_csl_daily_evaluation.py `
   --mode video --split test --limit 10
 ```
 
+优化后的生产前端默认使用 15 FPS、Pose 每 3 个采样帧运行一次、Face 每 5 个
+采样帧运行一次。可在速度/精度 A/B 时显式指定：
+
+```powershell
+python scripts/evaluation/run_android_csl_daily_evaluation.py `
+  --mode video --split test --limit 10 `
+  --video-target-fps 12 `
+  --video-pose-interval 3 `
+  --video-face-interval 5
+```
+
+HandLandmarker 的阈值可以独立调整，不会改变 Pose/Face 的 0.5 阈值。首次运行先构建并
+安装新 APK；随后在完全相同的 10 条视频上比较 0.50、0.40 和 0.30：
+
+```powershell
+python scripts/evaluation/run_android_csl_daily_evaluation.py `
+  --mode video --split test --limit 10 --batch-size 1 `
+  --video-sequence-mode endpoint --video-target-fps 15 `
+  --video-pose-interval 3 --video-face-interval 5 `
+  --hand-detection-confidence 0.5 `
+  --instrumentation-timeout-seconds 180 `
+  --output output/android_hand_confidence_050_test10.json
+
+python scripts/evaluation/run_android_csl_daily_evaluation.py `
+  --mode video --split test --limit 10 --batch-size 1 `
+  --video-sequence-mode endpoint --video-target-fps 15 `
+  --video-pose-interval 3 --video-face-interval 5 `
+  --hand-detection-confidence 0.4 `
+  --instrumentation-timeout-seconds 180 --skip-build `
+  --output output/android_hand_confidence_040_test10.json
+
+python scripts/evaluation/run_android_csl_daily_evaluation.py `
+  --mode video --split test --limit 10 --batch-size 1 `
+  --video-sequence-mode endpoint --video-target-fps 15 `
+  --video-pose-interval 3 --video-face-interval 5 `
+  --hand-detection-confidence 0.3 `
+  --instrumentation-timeout-seconds 180 --skip-build `
+  --output output/android_hand_confidence_030_test10.json
+```
+
+选择时先比较 `wer`，再检查 `hand_observation_rate.two_hands` 是否提高以及
+`latency_ms` 是否明显恶化。不要仅因检出帧数增加就采用更低阈值：误检也可能增加
+错误手部轨迹。当前生产默认仍保持 0.5，只有公平 A/B 证明 0.4 或 0.3 更优后再修改。
+
 评测默认使用 `--batch-size 1`，让每个样本独立启动和回收：
 
 ```powershell
 python scripts/evaluation/run_android_csl_daily_evaluation.py `
   --mode features --split test --limit 10 --batch-size 1 `
   --instrumentation-timeout-seconds 120
+```
+
+需要在新设备上重新选择 PyTorch native 线程数时，可分别传入
+`--torch-threads 1` 到 `--torch-threads 4`。比较时必须使用相同样本与批大小，
+并同时确认逐样本 `token_ids` 不变。例如：
+
+```powershell
+python scripts/evaluation/run_android_csl_daily_evaluation.py `
+  --mode features --split test --limit 10 --batch-size 10 `
+  --torch-threads 4 --skip-build `
+  --output output/android_features_threads4_test10.json
 ```
 
 ## 运行日志
@@ -87,8 +146,62 @@ python scripts/evaluation/run_android_csl_daily_evaluation.py `
 
 ```powershell
 python scripts/evaluation/run_android_csl_daily_evaluation.py `
-  --mode video --split test --limit 0 --batch-size 8 `
-  --output output/android_video_test_evaluation.json
+  --mode video --split test --limit 0 --batch-size 1 `
+  --video-sequence-mode endpoint `
+  --video-target-fps 15 `
+  --video-pose-interval 3 --video-face-interval 5 `
+  --hand-detection-confidence 0.5 `
+  --instrumentation-timeout-seconds 120 `
+  --resume `
+  --output output/android_video_endpoint_optimized_full_test.json
+```
+
+第一次运行不要加 `--skip-build`，确保新 APK 和 instrumentation APK 已安装。若长测
+被中断，使用完全相同的命令并加上 `--skip-build`（命令中已包含 `--resume`）；脚本会
+校验模式、样本范围、FPS、Pose/Face 间隔与 Hand 阈值，然后跳过输出 JSON 中已经完成的前缀，
+不会从第一条重新开始。
+
+## Android 与电脑 77 点特征对齐
+
+以下命令在相同 100 条视频上导出 Android 原始采样特征和送入模型的修复后特征，
+并与 `processed/csl_daily/skeletons77` 自动比较：
+
+```powershell
+python scripts/evaluation/run_android_csl_daily_evaluation.py `
+  --mode video --split test --limit 100 --batch-size 1 `
+  --video-sequence-mode whole_clip_aligned `
+  --video-target-fps 15 `
+  --video-pose-interval 3 --video-face-interval 5 `
+  --hand-detection-confidence 0.5 `
+  --feature-alignment-dir output/android_feature_alignment_test100 `
+  --output output/android_video_alignment_test100.json
+```
+
+目录中的 `feature_alignment_summary.json` 分别报告 raw/model 两层，并按 body、
+left_hand、right_hand、face 给出缺失率、MAE、RMSE、余弦相似度、比较帧数和帧数差。
+特征导出只在指定 `--feature-alignment-dir` 时启用，不影响日常评测和正式应用。
+
+## 手机实拍数据
+
+实拍视频目录中的文件名需与标注 ID 对应，例如 `capture_0001.mp4`，标注可写为：
+
+```json
+{
+  "capture_0001": {"split": "test", "gloss": "我 想 学习 手语"}
+}
+```
+
+评测命令：
+
+```powershell
+python scripts/evaluation/run_android_csl_daily_evaluation.py `
+  --mode video --split test --limit 0 --batch-size 1 `
+  --annotations data/phone_capture/annotations.json `
+  --video-dir data/phone_capture/video `
+  --video-sequence-mode endpoint `
+  --video-target-fps 15 `
+  --resume `
+  --output output/android_phone_capture_evaluation.json
 ```
 
 有多个设备时使用 `--device <adb-serial>`。若 APK 和 instrumentation APK
@@ -106,6 +219,12 @@ python scripts/evaluation/run_android_csl_daily_evaluation.py `
 - `overall_exact_sentence_accuracy`：以全部请求样本为分母，端侧失败也算错误。
 - `failure_rate`：视频解码、MediaPipe、模型或文件读取失败比例。
 - `latency_ms`：每个样本完整端侧处理耗时的 mean、P50、P95、min 和 max。
+- `real_time_factor`：完整处理耗时除以视频时长；小于或等于 1 才达到实时处理。
+- `pipeline_task_frames`：Hand、Pose、Face 实际执行的帧数，用于验证分频是否生效。
+- `hand_observation_frames`：每条视频的左手、右手、双手同时检出帧数，以及
+  handedness 标签冲突后按横向位置恢复的帧数。
+- `hand_observation_rate`：上述四项除以 HandLandmarker 执行帧数后的覆盖率，适合
+  比较时长不同的视频和不同阈值。
 - 每条记录还包含 token IDs、置信度、预处理/模型耗时、切分段数、视频帧数、
   检出手的帧数以及因少于 32 帧而丢弃的短片段数。
 

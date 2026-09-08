@@ -20,7 +20,7 @@ class Graph():
         return self.A
 
     def get_edge(self, layout):
-        if layout == 'openpose':
+        if layout in {'openpose', 'mediapipe_hand'}:
             self.num_node = 21 # MediaPipe Hand Landmarks
             self.self_link = [(i, i) for i in range(self.num_node)]
             self.neighbor_link = [
@@ -32,6 +32,34 @@ class Graph():
             ]
             self.edge = self.self_link + self.neighbor_link
             self.center = 0
+        elif layout == 'upper_body9':
+            self.num_node = 9
+            self.self_link = [(i, i) for i in range(self.num_node)]
+            # nose, L/R shoulder, L/R elbow, L/R wrist, L/R hip
+            self.neighbor_link = [
+                (0, 1), (0, 2), (1, 2),
+                (1, 3), (3, 5),
+                (2, 4), (4, 6),
+                (1, 7), (2, 8), (7, 8),
+            ]
+            self.edge = self.self_link + self.neighbor_link
+            self.center = 0
+        elif layout == 'face26':
+            self.num_node = 26
+            self.self_link = [(i, i) for i in range(self.num_node)]
+            self.neighbor_link = [
+                (0, 1), (1, 2), (2, 3),
+                (0, 4), (4, 5), (5, 6),
+                (7, 8), (8, 9), (9, 7),
+                (10, 11), (11, 12), (12, 10),
+                (0, 13), (13, 14), (14, 15), (14, 16),
+                (13, 9), (13, 10),
+                (17, 18), (18, 19), (19, 20), (20, 17),
+                (17, 21), (21, 22), (22, 19), (14, 18),
+                (0, 23), (0, 24), (23, 25), (24, 25),
+            ]
+            self.edge = self.self_link + self.neighbor_link
+            self.center = 13
         else:
             raise ValueError("Do Not Exist This Layout.")
 

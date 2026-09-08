@@ -46,10 +46,18 @@ class RandomRotateSkeleton:
 
 class TemporalCropOrPad:
     """时间轴剪裁或填充至固定长度 L"""
-    def __init__(self, target_len=64, padding_mode='zero', random=False):
+    def __init__(
+            self,
+            target_len=64,
+            padding_mode='zero',
+            random=False,
+            crop_ratio=0.5):
         self.L = target_len
         self.padding_mode = padding_mode  # 'zero' (推荐) | 'repeat_first'
         self.random = random
+        if not 0.0 <= float(crop_ratio) <= 1.0:
+            raise ValueError('crop_ratio must be between 0 and 1')
+        self.crop_ratio = float(crop_ratio)
 
     def __call__(self, skeleton):
         T = skeleton.shape[0]
@@ -61,7 +69,7 @@ class TemporalCropOrPad:
                 start = random.randint(0, T - self.L)
             else:
                 # 固定中心裁剪 (测试集/验证集推荐)
-                start = (T - self.L) // 2
+                start = int(round((T - self.L) * self.crop_ratio))
             return skeleton[start:start + self.L]
         else:
             # 填充策略

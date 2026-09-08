@@ -1,0 +1,74 @@
+model: src.student_model.architecture.multi_stream_stgcn.MultiStreamSTGCN
+
+model_args:
+  num_class: 2000
+  in_channels: 3
+  edge_importance_weighting: true
+  use_shift_gcn: false
+  use_bottleneck: false
+  dropout: 0.5
+  graph_args:
+    strategy: spatial
+    layout: openpose
+  num_person: 1
+  graph_initialization: spatial
+
+weights: work_dir/recognition/wlasl2000/refine_v4_from_37/epoch40_model.pt
+
+feeder: src.student_model.dataset.multi_stream_dataset.MultiStreamSkeletonDataset
+train_feeder: src.student_model.dataset.multi_stream_dataset.MultiStreamSkeletonDataset
+train_feeder_args:
+  split_json: data/nslt_2000.json
+  subset: train
+  data_dir: processed/skeletons
+  bones_dir: processed/bones
+  motion_dir: processed/motion
+  topology: [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[0,9],[9,10],[10,11],[11,12],[0,13],[13,14],[14,15],[15,16],[0,17],[17,18],[18,19],[19,20]]
+  target_len: 64
+  is_train: true
+  normalize_wrist: false
+  teacher_logits_dir: processed/logits
+  teacher_feature_dir: processed/teacher_features
+  in_channels: 3
+
+test_feeder_args:
+  split_json: data/nslt_2000.json
+  subset: test
+  data_dir: processed/skeletons
+  bones_dir: processed/bones
+  motion_dir: processed/motion
+  topology: [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[0,9],[9,10],[10,11],[11,12],[0,13],[13,14],[14,15],[15,16],[0,17],[17,18],[18,19],[19,20]]
+  target_len: 64
+  is_train: false
+  normalize_wrist: false
+  in_channels: 3
+
+base_lr: 0.0001
+batch_size: 64
+test_batch_size: 256
+optimizer: SGD
+weight_decay: 0.0001
+step: [6, 9]
+num_epoch: 12
+nesterov: true
+warmup_epoch: 0
+
+kd_alpha: 0.02
+kd_temperature: 5.0
+dynamic_alpha: false
+hint_weight: 0.005
+sp_weight: 5.0
+student_feature_dim: 768
+teacher_feature_dim: 1024
+hint_layer_weights: [1.0]
+use_aux_loss: true
+aux_loss_weight: 0.05
+
+seed: 42
+deterministic: true
+deterministic_warn_only: false
+input_hash_mode: full
+num_worker: 8
+eval_interval: 1
+log_interval: 50
+save_interval: 1

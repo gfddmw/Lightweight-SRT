@@ -109,6 +109,10 @@ def prepare_batch(
     destination: Path,
     target_fps: float = 15.0,
     video_sequence_mode: str = "endpoint",
+    pose_interval: int = 3,
+    face_interval: int = 5,
+    hand_detection_confidence: float = 0.5,
+    dump_features: bool = False,
 ) -> PreparedBatch:
     """Create a device manifest and a host-to-private-storage transfer list."""
     if mode not in {"features", "video"}:
@@ -121,6 +125,12 @@ def prepare_batch(
         raise ValueError(
             f"unsupported video sequence mode: {video_sequence_mode}"
         )
+    if mode == "video" and not 1 <= pose_interval <= 15:
+        raise ValueError("video pose interval must be between 1 and 15")
+    if mode == "video" and not 1 <= face_interval <= 15:
+        raise ValueError("video face interval must be between 1 and 15")
+    if mode == "video" and not 0.1 <= hand_detection_confidence <= 0.9:
+        raise ValueError("video hand detection confidence must be between 0.1 and 0.9")
     destination = Path(destination)
     input_dir = destination / "inputs"
     input_dir.mkdir(parents=True, exist_ok=True)
@@ -153,6 +163,10 @@ def prepare_batch(
     if mode == "video":
         manifest["target_fps"] = float(target_fps)
         manifest["video_sequence_mode"] = video_sequence_mode
+        manifest["pose_interval"] = int(pose_interval)
+        manifest["face_interval"] = int(face_interval)
+        manifest["hand_detection_confidence"] = float(hand_detection_confidence)
+        manifest["dump_features"] = bool(dump_features)
     manifest_path.write_text(
         json.dumps(
             manifest,

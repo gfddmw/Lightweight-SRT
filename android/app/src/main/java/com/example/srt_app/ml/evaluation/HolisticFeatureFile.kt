@@ -1,6 +1,7 @@
 package com.example.srt_app.ml.evaluation
 
 import java.io.InputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -35,6 +36,46 @@ internal object HolisticFeatureFile {
         val values = FloatArray(valueCount)
         floats.get(values)
         return HolisticFeature(frameCount, pointCount, values)
+    }
+
+    fun write(output: OutputStream, feature: HolisticFeature) {
+        require(feature.frameCount in 1..MAX_FRAME_COUNT) {
+            "invalid SRTF frame count: ${feature.frameCount}"
+        }
+        require(feature.pointCount == POINT_COUNT) {
+            "SRTF point count must be $POINT_COUNT"
+        }
+        val expectedValues = CHANNEL_COUNT * feature.frameCount * feature.pointCount
+        require(feature.channelFirstValues.size == expectedValues) {
+            "expected $expectedValues SRTF values, got ${feature.channelFirstValues.size}"
+        }
+        val bytes = ByteBuffer.allocate(HEADER_SIZE + expectedValues * Float.SIZE_BYTES)
+            .order(ByteOrder.LITTLE_ENDIAN)
+            .put(magic)
+            .putInt(VERSION)
+            .putInt(feature.frameCount)
+            .putInt(feature.pointCount)
+        feature.channelFirstValues.forEach(bytes::putFloat)
+        output.write(bytes.array())
+    }
+
+    fun fromFrameMajor(frames: List<FloatArray>): HolisticFeature {
+        require(frames.isNotEmpty()) { "cannot encode an empty holistic sequence" }
+        frames.forEach { frame ->
+            require(frame.size == POINT_COUNT * CHANNEL_COUNT) {
+                "expected ${POINT_COUNT * CHANNEL_COUNT} frame values, got ${frame.size}"
+            }
+        }
+        val values = FloatArray(CHANNEL_COUNT * frames.size * POINT_COUNT)
+        for (channel in 0 until CHANNEL_COUNT) {
+            for (time in frames.indices) {
+                for (node in 0 until POINT_COUNT) {
+                    values[channel * frames.size * POINT_COUNT + time * POINT_COUNT + node] =
+                        frames[time][node * CHANNEL_COUNT + channel]
+                }
+            }
+        }
+        return HolisticFeature(frames.size, POINT_COUNT, values)
     }
 
     private fun InputStream.readExactly(size: Int, message: String): ByteArray {

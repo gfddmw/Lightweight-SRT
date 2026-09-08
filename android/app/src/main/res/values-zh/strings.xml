@@ -53,7 +53,7 @@
     <string name="header_visuals">视觉与性能</string>
     <string name="show_skeleton_overlay">显示骨骼图层</string>
     <string name="show_skeleton_subtitle">在相机上实时绘制手部关键点</string>
-    <string name="confidence_threshold">置信度阈值</string>
+    <string name="confidence_threshold">手部检出置信度</string>
     <string name="confidence_subtitle">检测所需的最小概率</string>
     
     <string name="header_about">关于</string>

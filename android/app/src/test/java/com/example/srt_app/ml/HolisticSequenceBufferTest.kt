@@ -77,7 +77,7 @@ class HolisticSequenceBufferTest {
     }
 
     @Test
-    fun `default mobile schedule emits provisional results at 64 128 and 160 frames`() {
+    fun `default mobile schedule emits early incremental prefixes through 160 frames`() {
         val buffer = HolisticSequenceBuffer(smoothingFactor = 1.0f)
         val scheduled = mutableListOf<Int>()
 
@@ -85,7 +85,29 @@ class HolisticSequenceBufferTest {
             if (buffer.add(FloatArray(77 * 3))) scheduled += frameIndex
         }
 
-        assertEquals(listOf(64, 128, 160), scheduled)
+        assertEquals(
+            listOf(32, 48, 64, 80, 96, 112, 128, 144, 160),
+            scheduled,
+        )
+    }
+
+    @Test
+    fun `maximum frame milestone is emitted when stride does not land on it`() {
+        val buffer = HolisticSequenceBuffer(
+            pointCount = 1,
+            minimumFrames = 2,
+            targetFrames = 3,
+            maximumFrames = 8,
+            inferenceStride = 2,
+            smoothingFactor = 1.0f,
+        )
+        val scheduled = mutableListOf<Int>()
+
+        for (frameIndex in 1..10) {
+            if (buffer.add(FloatArray(3))) scheduled += frameIndex
+        }
+
+        assertEquals(listOf(3, 5, 7, 8), scheduled)
     }
 
     @Test

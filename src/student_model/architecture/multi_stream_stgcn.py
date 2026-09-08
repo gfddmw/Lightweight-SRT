@@ -69,16 +69,25 @@ class MultiStreamSTGCN(nn.Module):
         self.fusion_weights = nn.Parameter(torch.ones(3))
         self.num_class = num_class
 
+    def forward_stream_features(self, joints, bones, motion):
+        """Return named temporal features before three-stream concatenation."""
+        return {
+            "joint": self.joint_net(joints, return_sequence=True),
+            "bone": self.bone_net(bones, return_sequence=True),
+            "motion": self.motion_net(motion, return_sequence=True),
+        }
+
     def forward(self, joints=None, bones=None, motion=None, data=None, return_sequence=False):
         # 单流兼容
         if data is not None:
             return self.joint_net(data, return_sequence=return_sequence)
         
         if return_sequence:
-            feat_j = self.joint_net(joints, return_sequence=True)
-            feat_b = self.bone_net(bones, return_sequence=True)
-            feat_m = self.motion_net(motion, return_sequence=True)
-            return torch.cat([feat_j, feat_b, feat_m], dim=-1)
+            branches = self.forward_stream_features(joints, bones, motion)
+            return torch.cat(
+                [branches["joint"], branches["bone"], branches["motion"]],
+                dim=-1,
+            )
 
         # 多流前向
         out_j = self.joint_net(joints)

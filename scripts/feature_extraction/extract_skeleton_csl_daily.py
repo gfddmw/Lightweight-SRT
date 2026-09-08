@@ -53,6 +53,10 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 import cv2
 import numpy as np
 import mediapipe as mp
@@ -66,9 +70,14 @@ logging.basicConfig(stream=_py_stderr, level=logging.INFO,
 logger = logging.getLogger(__name__)
 
 # ─── 拓扑 ───
-HAND_PARENT = np.array([-1,0,1,2,3,0,5,6,7,0,9,10,11,0,13,14,15,0,17,18,19], dtype=np.int32)
-DUAL_HAND_PARENT = np.array(
-    list(HAND_PARENT) + [p+21 if p>=0 else -1 for p in HAND_PARENT], dtype=np.int32)
+from src.common.skeleton_layouts import (
+    HOLISTIC77_BODY_INDICES,
+    HOLISTIC77_FACE_INDICES,
+    HOLISTIC77_PART_SLICES,
+    compute_bones,
+    compute_motion,
+    validate_extraction_layout,
+)
 
 
 def _suppress_cpp_warnings():
@@ -87,8 +96,11 @@ class SkeletonExtractor:
                  min_detection_confidence=0.5, min_tracking_confidence=0.5,
                  interpolate=True, interpolate_max_gap=999,
                  min_valid_frames_ratio=0.05,
-                 center_on_wrist=False):
+                 center_on_wrist=False,
+                 skeleton_layout="hand42"):
+        validate_extraction_layout(method, skeleton_layout)
         self.method = method
+        self.skeleton_layout = skeleton_layout
         self.min_detection_confidence = min_detection_confidence
         self.min_tracking_confidence = min_tracking_confidence
         self.interpolate = interpolate
@@ -106,7 +118,17 @@ class SkeletonExtractor:
             return None
 
         j = joints[:, :, :3]
-        any_hand = np.any(j != 0, axis=(1, 2))
+        if self.skeleton_layout == "holistic77":
+            hand_points = np.concatenate(
+                [
+                    j[:, HOLISTIC77_PART_SLICES["left_hand"], :],
+                    j[:, HOLISTIC77_PART_SLICES["right_hand"], :],
+                ],
+                axis=1,
+            )
+            any_hand = np.any(hand_points != 0, axis=(1, 2))
+        else:
+            any_hand = np.any(j != 0, axis=(1, 2))
         if any_hand.mean() < self.min_valid_frames_ratio:
             return None
 
@@ -114,8 +136,12 @@ class SkeletonExtractor:
             joints = self._interpolate_gaps(joints, self.interpolate_max_gap)
 
         if self.center_on_wrist:
-            joints[:, :21, :]  -= joints[:, 0:1, :]
-            joints[:, 21:42, :] -= joints[:, 21:22, :]
+            if self.skeleton_layout == "holistic77":
+                joints[:, 9:30, :] -= joints[:, 9:10, :]
+                joints[:, 30:51, :] -= joints[:, 30:31, :]
+            else:
+                joints[:, :21, :] -= joints[:, 0:1, :]
+                joints[:, 21:42, :] -= joints[:, 21:22, :]
 
         bones  = self._compute_bones(joints)
         motion = self._compute_motion(joints)
@@ -150,7 +176,32 @@ class SkeletonExtractor:
                         left = np.array([[l.x, l.y, l.z] for l in r.left_hand_landmarks.landmark], dtype=np.float32)
                     if r.right_hand_landmarks:
                         right = np.array([[l.x, l.y, l.z] for l in r.right_hand_landmarks.landmark], dtype=np.float32)
-                    joints_list.append(np.concatenate([left, right], axis=0))
+                    if self.skeleton_layout == "holistic77":
+                        body = np.zeros((9, 3), dtype=np.float32)
+                        face = np.zeros((26, 3), dtype=np.float32)
+                        if r.pose_landmarks:
+                            landmarks = r.pose_landmarks.landmark
+                            body = np.array(
+                                [
+                                    [landmarks[i].x, landmarks[i].y, landmarks[i].z]
+                                    for i in HOLISTIC77_BODY_INDICES
+                                ],
+                                dtype=np.float32,
+                            )
+                        if r.face_landmarks:
+                            landmarks = r.face_landmarks.landmark
+                            face = np.array(
+                                [
+                                    [landmarks[i].x, landmarks[i].y, landmarks[i].z]
+                                    for i in HOLISTIC77_FACE_INDICES
+                                ],
+                                dtype=np.float32,
+                            )
+                        joints_list.append(
+                            np.concatenate([body, left, right, face], axis=0)
+                        )
+                    else:
+                        joints_list.append(np.concatenate([left, right], axis=0))
         finally:
             cap.release()
         if not joints_list:
@@ -217,51 +268,45 @@ class SkeletonExtractor:
                     right = arr
         return left, right
 
-    @staticmethod
-    def _interpolate_gaps(joints: np.ndarray, max_gap: int = 999) -> np.ndarray:
+    def _interpolate_gaps(self, joints: np.ndarray, max_gap: int = 999) -> np.ndarray:
         result = joints.copy()
-        for hand_offset in [0, 21]:
+        part_slices = (
+            tuple(HOLISTIC77_PART_SLICES.values())
+            if self.skeleton_layout == "holistic77"
+            else (slice(0, 21), slice(21, 42))
+        )
+        for part_slice in part_slices:
             # Check if any coordinate of the hand's 21 landmarks is non-zero (more robust than checking wrist only)
-            nz = np.where(np.any(result[:, hand_offset : hand_offset + 21, :] != 0, axis=(1, 2)))[0]
+            nz = np.where(
+                np.any(result[:, part_slice, :] != 0, axis=(1, 2))
+            )[0]
             if len(nz) == 0:
                 continue
             first, last = nz[0], nz[-1]
             # 首尾扩展
             if first > 0:
-                for j in range(21):
-                    result[:first, hand_offset+j, :] = result[first, hand_offset+j, :]
+                result[:first, part_slice, :] = result[first, part_slice, :]
             if last < result.shape[0] - 1:
-                for j in range(21):
-                    result[last+1:, hand_offset+j, :] = result[last, hand_offset+j, :]
+                result[last + 1:, part_slice, :] = result[last, part_slice, :]
             # 中间插值
             for i in range(len(nz) - 1):
                 s, e = nz[i], nz[i+1]
                 gap = e - s - 1
                 if gap == 0 or gap > max_gap:
                     continue
-                for j in range(21):
-                    idx = hand_offset + j
+                for idx in range(part_slice.start, part_slice.stop):
                     for c in range(3):
                         sv, ev = result[s, idx, c], result[e, idx, c]
                         for t in range(s+1, e):
                             result[t, idx, c] = sv + (ev - sv) * (t - s) / (e - s)
         return result
 
-    @staticmethod
-    def _compute_bones(joints):
-        bones = np.zeros_like(joints)
-        for j in range(joints.shape[1]):
-            p = DUAL_HAND_PARENT[j]
-            if p >= 0:
-                bones[:, j, :] = joints[:, j, :] - joints[:, p, :]
-        return bones
+    def _compute_bones(self, joints):
+        return compute_bones(joints, self.skeleton_layout)
 
     @staticmethod
     def _compute_motion(joints):
-        motion = np.zeros_like(joints)
-        if joints.shape[0] > 1:
-            motion[1:] = joints[1:] - joints[:-1]
-        return motion
+        return compute_motion(joints)
 
 
 def _proc_wrapper(args):
@@ -351,10 +396,38 @@ def load_video_mapping(p):
     return m
 
 
+def scan_video_directory(video_dir):
+    video_dir = Path(video_dir)
+    if not video_dir.is_dir():
+        raise FileNotFoundError(f"Video directory not found: {video_dir}")
+    extensions = {".mp4", ".avi", ".mov", ".mkv"}
+    mapping = {
+        path.stem: {"path": str(path.resolve())}
+        for path in sorted(video_dir.rglob("*"))
+        if path.is_file() and path.suffix.lower() in extensions
+    }
+    if not mapping:
+        raise ValueError(f"No video files found under: {video_dir}")
+    logger.info(f"Scanned {len(mapping)} videos from {video_dir}")
+    return mapping
+
+
 def inspect_npy(p):
     d = np.load(p)
     T, V, C = d.shape
     j = d[:, :, :3]
+    if V == 77:
+        _py_stderr.write(f"{p}\n")
+        _py_stderr.write(f"  shape={d.shape}  dtype={d.dtype}\n")
+        for name, part_slice in HOLISTIC77_PART_SLICES.items():
+            valid = np.any(j[:, part_slice, :] != 0, axis=(1, 2))
+            _py_stderr.write(
+                f"  {name}: {valid.sum()}/{T} ({valid.mean():.0%})\n"
+            )
+        _py_stderr.flush()
+        return
+    if V != 42:
+        raise ValueError(f"Unsupported skeleton point count: {V}")
     l = np.any(j[:, :21, :] != 0, axis=(1, 2))
     r = np.any(j[:, 21:, :] != 0, axis=(1, 2))
     _py_stderr.write(f"{p}\n")
@@ -373,15 +446,27 @@ def main():
     p1.add_argument("--video_path", required=True)
     p1.add_argument("--output_path", required=True)
     p1.add_argument("--method", default="holistic", choices=["holistic", "full_frame"])
+    p1.add_argument(
+        "--skeleton_layout",
+        default="hand42",
+        choices=["hand42", "holistic77"],
+    )
     p1.add_argument("--no_interpolate", action="store_true")
     p1.add_argument("--inspect", action="store_true")
 
     p2 = sub.add_parser("batch")
-    p2.add_argument("--video_mapping", required=True)
+    video_source = p2.add_mutually_exclusive_group(required=True)
+    video_source.add_argument("--video_mapping")
+    video_source.add_argument("--video_dir")
     p2.add_argument("--output_dir", default="processed/csl_daily/skeletons")
     p2.add_argument("--checkpoint_dir", default="processed/csl_daily/checkpoints")
     p2.add_argument("--workers", type=int, default=4)
     p2.add_argument("--method", default="holistic", choices=["holistic", "full_frame"])
+    p2.add_argument(
+        "--skeleton_layout",
+        default="hand42",
+        choices=["hand42", "holistic77"],
+    )
     p2.add_argument("--no_interpolate", action="store_true")
 
     p3 = sub.add_parser("inspect")
@@ -390,7 +475,11 @@ def main():
     args = pa.parse_args()
 
     if args.mode == "single":
-        ext = SkeletonExtractor(method=args.method, interpolate=not args.no_interpolate)
+        ext = SkeletonExtractor(
+            method=args.method,
+            interpolate=not args.no_interpolate,
+            skeleton_layout=args.skeleton_layout,
+        )
         data = ext.extract(args.video_path)
         if data is None:
             logger.error("提取失败"); sys.exit(1)
@@ -402,11 +491,20 @@ def main():
             inspect_npy(str(out))
 
     elif args.mode == "batch":
-        m = load_video_mapping(args.video_mapping)
-        ckpt = Path(args.checkpoint_dir) / "skeleton_checkpoint.json"
+        m = (
+            load_video_mapping(args.video_mapping)
+            if args.video_mapping
+            else scan_video_directory(args.video_dir)
+        )
+        ckpt = (
+            Path(args.checkpoint_dir)
+            / f"skeleton_{args.skeleton_layout}_checkpoint.json"
+        )
         BatchSkeletonProcessor(
             m, args.output_dir, str(ckpt), workers=args.workers,
-            method=args.method, interpolate=not args.no_interpolate
+            method=args.method,
+            interpolate=not args.no_interpolate,
+            skeleton_layout=args.skeleton_layout,
         ).run()
 
     elif args.mode == "inspect":

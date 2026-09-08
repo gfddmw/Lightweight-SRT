@@ -1,6 +1,7 @@
 package com.example.srt_app.ml.evaluation
 
 import com.example.srt_app.ml.GestureEndpointDetector
+import com.example.srt_app.ml.CausalHolisticFrameRepairer
 import com.example.srt_app.ml.HolisticFrame
 import com.example.srt_app.ml.HolisticSequenceBuffer
 import com.example.srt_app.ml.NormalizedPoint
@@ -12,6 +13,7 @@ internal class HolisticEvaluationSession(
     private val resampler: TemporalFrameResampler = TemporalFrameResampler(),
     private val sequenceBuffer: HolisticSequenceBuffer = HolisticSequenceBuffer(),
     private val endpointDetector: GestureEndpointDetector = GestureEndpointDetector(),
+    private val frameRepairer: CausalHolisticFrameRepairer = CausalHolisticFrameRepairer(),
     private val nanoTime: () -> Long = System::nanoTime,
 ) {
     private enum class State { IDLE, ACTIVE, LOCKED }
@@ -33,18 +35,24 @@ internal class HolisticEvaluationSession(
         frame: HolisticFrame,
         wrist: NormalizedPoint?,
     ): List<FloatArray> {
-        if (!frame.hasHands || wrist == null) {
+        val repaired = frameRepairer.repair(timestampMs, frame)
+        val effectiveWrist = if (repaired.observedHands) {
+            wrist ?: repaired.wrist
+        } else {
+            repaired.wrist
+        }
+        if (!repaired.frame.hasHands || effectiveWrist == null) {
             val completed = flushCurrentSegment()
             resetTracking()
             return completed
         }
 
         val motion = previousWrist?.let { previous ->
-            val dx = wrist.x - previous.x
-            val dy = wrist.y - previous.y
+            val dx = effectiveWrist.x - previous.x
+            val dy = effectiveWrist.y - previous.y
             sqrt(dx * dx + dy * dy)
         } ?: 0.0f
-        previousWrist = wrist
+        previousWrist = effectiveWrist
 
         if (state == State.IDLE) startSegment()
         if (state == State.LOCKED) {
@@ -53,7 +61,7 @@ internal class HolisticEvaluationSession(
         }
 
         val resampledFrames = timedResampling {
-            resampler.add(timestampMs, frame.joints)
+            resampler.add(timestampMs, repaired.frame.joints)
         }
         for (resampled in resampledFrames) {
             sequenceBuffer.add(resampled)
@@ -69,6 +77,7 @@ internal class HolisticEvaluationSession(
         state = State.LOCKED
         resampler.reset()
         endpointDetector.reset()
+        frameRepairer.reset()
         return completed
     }
 
@@ -104,6 +113,7 @@ internal class HolisticEvaluationSession(
         resampler.reset()
         sequenceBuffer.clear()
         endpointDetector.reset()
+        frameRepairer.reset()
     }
 
     private inline fun <T> timedResampling(block: () -> T): T {

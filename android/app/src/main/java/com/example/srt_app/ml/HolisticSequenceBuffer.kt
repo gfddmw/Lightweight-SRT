@@ -5,9 +5,9 @@ import java.util.ArrayDeque
 internal class HolisticSequenceBuffer(
     private val pointCount: Int = CSL_DAILY_POINT_COUNT,
     private val minimumFrames: Int = 32,
-    private val targetFrames: Int = 64,
+    private val targetFrames: Int = 32,
     private val maximumFrames: Int = 160,
-    private val inferenceStride: Int = 64,
+    private val inferenceStride: Int = 16,
     private val smoothingFactor: Float = 0.4f,
 ) {
     private val frames = ArrayDeque<FloatArray>()
@@ -44,12 +44,10 @@ internal class HolisticSequenceBuffer(
         previousFrame = smoothed
         frames.addLast(smoothed)
         receivedFrames += 1
-        val secondMilestone = minOf(targetFrames + inferenceStride, maximumFrames)
-        val shouldDecode = frames.size >= minimumFrames && (
-            receivedFrames == targetFrames ||
-                receivedFrames == secondMilestone ||
-                receivedFrames == maximumFrames
-            )
+        val incrementalMilestone = receivedFrames in targetFrames..maximumFrames &&
+            (receivedFrames - targetFrames) % inferenceStride == 0
+        val shouldDecode = frames.size >= minimumFrames &&
+            (incrementalMilestone || receivedFrames == maximumFrames)
         if (shouldDecode) lastScheduledFrame = receivedFrames
         return shouldDecode
     }

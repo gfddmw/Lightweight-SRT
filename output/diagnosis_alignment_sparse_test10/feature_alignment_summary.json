@@ -1,0 +1,1027 @@
+{
+  "total_samples": 10,
+  "summary": {
+    "raw": {
+      "mae": 0.04782778258444711,
+      "rmse": 0.12440149847898863,
+      "cosine_similarity": 0.9613242092101505
+    },
+    "model": {
+      "mae": 0.047189025187953905,
+      "rmse": 0.10840136883871547,
+      "cosine_similarity": 0.9775122741815082
+    }
+  },
+  "samples": [
+    {
+      "sample_id": "S000020_P0004_T00",
+      "raw": {
+        "android_frames": 85,
+        "offline_frames": 170,
+        "frame_count_difference": -85,
+        "parts": {
+          "body": {
+            "mae": 0.10045205567030432,
+            "rmse": 0.19044736158927567,
+            "cosine_similarity": 0.9618445749580097,
+            "valid_coordinate_count": 1188,
+            "android_missing_rate": 0.7647058823529411,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 44
+          },
+          "left_hand": {
+            "mae": 0.18560452069777822,
+            "rmse": 0.3056738432218255,
+            "cosine_similarity": 0.8648690757518456,
+            "valid_coordinate_count": 2268,
+            "android_missing_rate": 0.8588235294117648,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 36
+          },
+          "right_hand": {
+            "mae": 0.07794078886744676,
+            "rmse": 0.1580073648437378,
+            "cosine_similarity": 0.9261880652178203,
+            "valid_coordinate_count": 2772,
+            "android_missing_rate": 0.8,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 44
+          },
+          "face": {
+            "mae": 0.02839008013922407,
+            "rmse": 0.08475900118182927,
+            "cosine_similarity": 0.9733580788205246,
+            "valid_coordinate_count": 3432,
+            "android_missing_rate": 0.7647058823529411,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 44
+          }
+        },
+        "overall": {
+          "mae": 0.08838247586514099,
+          "rmse": 0.19003797797783334,
+          "cosine_similarity": 0.9217507711050217,
+          "valid_coordinate_count": 9660
+        }
+      },
+      "model": {
+        "android_frames": 169,
+        "offline_frames": 170,
+        "frame_count_difference": -1,
+        "parts": {
+          "body": {
+            "mae": 0.09165484538536875,
+            "rmse": 0.1822417719477617,
+            "cosine_similarity": 0.9670093948937066,
+            "valid_coordinate_count": 4590,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 170
+          },
+          "left_hand": {
+            "mae": 0.17138154136834788,
+            "rmse": 0.25308796531756245,
+            "cosine_similarity": 0.9315094377064906,
+            "valid_coordinate_count": 10710,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 170
+          },
+          "right_hand": {
+            "mae": 0.109868089167578,
+            "rmse": 0.1809326792877675,
+            "cosine_similarity": 0.9753335399842026,
+            "valid_coordinate_count": 10710,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 170
+          },
+          "face": {
+            "mae": 0.007210930887203111,
+            "rmse": 0.008998833205517408,
+            "cosine_similarity": 0.999705548889935,
+            "valid_coordinate_count": 13260,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 170
+          }
+        },
+        "overall": {
+          "mae": 0.08985220847779278,
+          "rmse": 0.17408787264799427,
+          "cosine_similarity": 0.9501852005477003,
+          "valid_coordinate_count": 39270
+        }
+      }
+    },
+    {
+      "sample_id": "S000040_P0008_T00",
+      "raw": {
+        "android_frames": 46,
+        "offline_frames": 92,
+        "frame_count_difference": -46,
+        "parts": {
+          "body": {
+            "mae": 0.08015682859198775,
+            "rmse": 0.16167566599082794,
+            "cosine_similarity": 0.9673766658967192,
+            "valid_coordinate_count": 1620,
+            "android_missing_rate": 0.4130434782608695,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 60
+          },
+          "left_hand": {
+            "mae": 0.15594979797824338,
+            "rmse": 0.28260038624210965,
+            "cosine_similarity": 0.8849806036249497,
+            "valid_coordinate_count": 2268,
+            "android_missing_rate": 0.7173913043478262,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 36
+          },
+          "right_hand": {
+            "mae": 0.05765279607404448,
+            "rmse": 0.1426180715529117,
+            "cosine_similarity": 0.9424595827280443,
+            "valid_coordinate_count": 4284,
+            "android_missing_rate": 0.3695652173913043,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 68
+          },
+          "face": {
+            "mae": 0.0276923599473039,
+            "rmse": 0.08107313416403465,
+            "cosine_similarity": 0.9713813263611857,
+            "valid_coordinate_count": 4680,
+            "android_missing_rate": 0.4130434782608695,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 60
+          }
+        },
+        "overall": {
+          "mae": 0.06692600584097921,
+          "rmse": 0.16297775520971308,
+          "cosine_similarity": 0.9368180468693812,
+          "valid_coordinate_count": 12852
+        }
+      },
+      "model": {
+        "android_frames": 91,
+        "offline_frames": 92,
+        "frame_count_difference": -1,
+        "parts": {
+          "body": {
+            "mae": 0.06319483435236502,
+            "rmse": 0.1509797684947548,
+            "cosine_similarity": 0.9740304326060566,
+            "valid_coordinate_count": 2484,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 92
+          },
+          "left_hand": {
+            "mae": 0.11017008771867781,
+            "rmse": 0.16599806329798986,
+            "cosine_similarity": 0.9748983677896924,
+            "valid_coordinate_count": 5796,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 92
+          },
+          "right_hand": {
+            "mae": 0.03092753084697626,
+            "rmse": 0.07839026651948144,
+            "cosine_similarity": 0.9875627845221362,
+            "valid_coordinate_count": 5796,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 92
+          },
+          "face": {
+            "mae": 0.0039012803939752565,
+            "rmse": 0.005802079312787299,
+            "cosine_similarity": 0.9998557004588305,
+            "valid_coordinate_count": 7176,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 92
+          }
+        },
+        "overall": {
+          "mae": 0.04718489336744646,
+          "rmse": 0.10893447873818768,
+          "cosine_similarity": 0.9757427136457101,
+          "valid_coordinate_count": 21252
+        }
+      }
+    },
+    {
+      "sample_id": "S000054_P0008_T00",
+      "raw": {
+        "android_frames": 64,
+        "offline_frames": 127,
+        "frame_count_difference": -63,
+        "parts": {
+          "body": {
+            "mae": 0.046243159720215476,
+            "rmse": 0.09340431806352849,
+            "cosine_similarity": 0.9890095153984882,
+            "valid_coordinate_count": 2214,
+            "android_missing_rate": 0.375,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 82
+          },
+          "left_hand": {
+            "mae": 0.1002336669213329,
+            "rmse": 0.1828299787697954,
+            "cosine_similarity": 0.9538345086358495,
+            "valid_coordinate_count": 1260,
+            "android_missing_rate": 0.875,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 20
+          },
+          "right_hand": {
+            "mae": 0.02153187367624553,
+            "rmse": 0.0751075995670548,
+            "cosine_similarity": 0.9835146951612381,
+            "valid_coordinate_count": 5796,
+            "android_missing_rate": 0.3125,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 92
+          },
+          "face": {
+            "mae": 0.01027472870813232,
+            "rmse": 0.03786971353957585,
+            "cosine_similarity": 0.9939371915234049,
+            "valid_coordinate_count": 6396,
+            "android_missing_rate": 0.375,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 82
+          }
+        },
+        "overall": {
+          "mae": 0.026758118255213195,
+          "rmse": 0.0812036950976515,
+          "cosine_similarity": 0.9829056724150008,
+          "valid_coordinate_count": 15666
+        }
+      },
+      "model": {
+        "android_frames": 127,
+        "offline_frames": 127,
+        "frame_count_difference": 0,
+        "parts": {
+          "body": {
+            "mae": 0.045204050524516225,
+            "rmse": 0.0954264122511362,
+            "cosine_similarity": 0.9891248338905045,
+            "valid_coordinate_count": 3429,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 127
+          },
+          "left_hand": {
+            "mae": 0.08955943470256164,
+            "rmse": 0.1395202384590157,
+            "cosine_similarity": 0.9849394939407384,
+            "valid_coordinate_count": 8001,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 127
+          },
+          "right_hand": {
+            "mae": 0.008689916781846024,
+            "rmse": 0.019026851061842986,
+            "cosine_similarity": 0.9992218490311937,
+            "valid_coordinate_count": 8001,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 127
+          },
+          "face": {
+            "mae": 0.003909697763280361,
+            "rmse": 0.005646258714071678,
+            "cosine_similarity": 0.9998751121822164,
+            "valid_coordinate_count": 9906,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 127
+          }
+        },
+        "overall": {
+          "mae": 0.03339902568491554,
+          "rmse": 0.08051546319105737,
+          "cosine_similarity": 0.9886587853915819,
+          "valid_coordinate_count": 29337
+        }
+      }
+    },
+    {
+      "sample_id": "S000153_P0000_T00",
+      "raw": {
+        "android_frames": 67,
+        "offline_frames": 134,
+        "frame_count_difference": -67,
+        "parts": {
+          "body": {
+            "mae": 0.07662923445762043,
+            "rmse": 0.16136348034021136,
+            "cosine_similarity": 0.9724327595985276,
+            "valid_coordinate_count": 1890,
+            "android_missing_rate": 0.5074626865671642,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 70
+          },
+          "left_hand": {
+            "mae": 0.2139056364660046,
+            "rmse": 0.33363583146921166,
+            "cosine_similarity": 0.8619591496158833,
+            "valid_coordinate_count": 2016,
+            "android_missing_rate": 0.8507462686567164,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 32
+          },
+          "right_hand": {
+            "mae": 0.04304467705638183,
+            "rmse": 0.11580588843258365,
+            "cosine_similarity": 0.9615062791228253,
+            "valid_coordinate_count": 4914,
+            "android_missing_rate": 0.4776119402985075,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 78
+          },
+          "face": {
+            "mae": 0.02032141564283611,
+            "rmse": 0.06781268248313978,
+            "cosine_similarity": 0.9845476003127457,
+            "valid_coordinate_count": 5460,
+            "android_missing_rate": 0.5074626865671642,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 70
+          }
+        },
+        "overall": {
+          "mae": 0.06292293338272503,
+          "rmse": 0.159794313316139,
+          "cosine_similarity": 0.9442904553142233,
+          "valid_coordinate_count": 14280
+        }
+      },
+      "model": {
+        "android_frames": 133,
+        "offline_frames": 134,
+        "frame_count_difference": -1,
+        "parts": {
+          "body": {
+            "mae": 0.08923644845607467,
+            "rmse": 0.17741476125819186,
+            "cosine_similarity": 0.9693494438506022,
+            "valid_coordinate_count": 3618,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 134
+          },
+          "left_hand": {
+            "mae": 0.17196551472629787,
+            "rmse": 0.26859036070457404,
+            "cosine_similarity": 0.9456048383639755,
+            "valid_coordinate_count": 8442,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 134
+          },
+          "right_hand": {
+            "mae": 0.025133667265516874,
+            "rmse": 0.03877076498578981,
+            "cosine_similarity": 0.9976395404501518,
+            "valid_coordinate_count": 8442,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 134
+          },
+          "face": {
+            "mae": 0.006633916396620883,
+            "rmse": 0.009286671447792591,
+            "cosine_similarity": 0.9997218624384798,
+            "valid_coordinate_count": 10452,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 134
+          }
+        },
+        "overall": {
+          "mae": 0.06642458031486913,
+          "rmse": 0.1542493053823716,
+          "cosine_similarity": 0.9634600326237075,
+          "valid_coordinate_count": 30954
+        }
+      }
+    },
+    {
+      "sample_id": "S000185_P0004_T00",
+      "raw": {
+        "android_frames": 105,
+        "offline_frames": 209,
+        "frame_count_difference": -104,
+        "parts": {
+          "body": {
+            "mae": 0.07475229050429469,
+            "rmse": 0.14401719598421628,
+            "cosine_similarity": 0.9797673289760588,
+            "valid_coordinate_count": 2700,
+            "android_missing_rate": 0.5333333333333333,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 100
+          },
+          "left_hand": {
+            "mae": 0.033222990205483485,
+            "rmse": 0.09625581192708874,
+            "cosine_similarity": 0.9848894571877314,
+            "valid_coordinate_count": 5166,
+            "android_missing_rate": 0.6285714285714286,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 82
+          },
+          "right_hand": {
+            "mae": 0.03406375726166277,
+            "rmse": 0.09175344745813756,
+            "cosine_similarity": 0.9788135426594083,
+            "valid_coordinate_count": 6426,
+            "android_missing_rate": 0.5523809523809524,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 102
+          },
+          "face": {
+            "mae": 0.008894165143895258,
+            "rmse": 0.03781375735373982,
+            "cosine_similarity": 0.9950978189880181,
+            "valid_coordinate_count": 7800,
+            "android_missing_rate": 0.5333333333333333,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 100
+          }
+        },
+        "overall": {
+          "mae": 0.02995334709618646,
+          "rmse": 0.08749333279527174,
+          "cosine_similarity": 0.9835864713935213,
+          "valid_coordinate_count": 22092
+        }
+      },
+      "model": {
+        "android_frames": 208,
+        "offline_frames": 209,
+        "frame_count_difference": -1,
+        "parts": {
+          "body": {
+            "mae": 0.11577599566961716,
+            "rmse": 0.22338709880048616,
+            "cosine_similarity": 0.950868595635127,
+            "valid_coordinate_count": 5643,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 209
+          },
+          "left_hand": {
+            "mae": 0.02591369921799812,
+            "rmse": 0.038642227306308626,
+            "cosine_similarity": 0.9988763875843654,
+            "valid_coordinate_count": 13167,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 209
+          },
+          "right_hand": {
+            "mae": 0.024608417887025627,
+            "rmse": 0.04046461797705037,
+            "cosine_similarity": 0.997292780753675,
+            "valid_coordinate_count": 13167,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 209
+          },
+          "face": {
+            "mae": 0.005048403071279183,
+            "rmse": 0.007861290892191664,
+            "cosine_similarity": 0.9997847071418697,
+            "valid_coordinate_count": 16302,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 209
+          }
+        },
+        "overall": {
+          "mae": 0.029015674027081974,
+          "rmse": 0.08189839351729128,
+          "cosine_similarity": 0.9883064915652526,
+          "valid_coordinate_count": 48279
+        }
+      }
+    },
+    {
+      "sample_id": "S000185_P0008_T00",
+      "raw": {
+        "android_frames": 108,
+        "offline_frames": 215,
+        "frame_count_difference": -107,
+        "parts": {
+          "body": {
+            "mae": 0.03892514804964377,
+            "rmse": 0.08132014705571348,
+            "cosine_similarity": 0.9922258606656635,
+            "valid_coordinate_count": 4239,
+            "android_missing_rate": 0.2777777777777778,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 157
+          },
+          "left_hand": {
+            "mae": 0.039584566580408695,
+            "rmse": 0.11623249301742455,
+            "cosine_similarity": 0.9720160709943078,
+            "valid_coordinate_count": 4851,
+            "android_missing_rate": 0.6666666666666667,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 77
+          },
+          "right_hand": {
+            "mae": 0.021757303113362433,
+            "rmse": 0.07020667169348346,
+            "cosine_similarity": 0.9856861988545453,
+            "valid_coordinate_count": 8253,
+            "android_missing_rate": 0.41666666666666663,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 131
+          },
+          "face": {
+            "mae": 0.005838831717648662,
+            "rmse": 0.021293516404140678,
+            "cosine_similarity": 0.9982403275627812,
+            "valid_coordinate_count": 12246,
+            "android_missing_rate": 0.2777777777777778,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 157
+          }
+        },
+        "overall": {
+          "mae": 0.02055134647581561,
+          "rmse": 0.06873683185902636,
+          "cosine_similarity": 0.9881850985942986,
+          "valid_coordinate_count": 29589
+        }
+      },
+      "model": {
+        "android_frames": 214,
+        "offline_frames": 215,
+        "frame_count_difference": -1,
+        "parts": {
+          "body": {
+            "mae": 0.05266287527124761,
+            "rmse": 0.1111855132719593,
+            "cosine_similarity": 0.9852434105891618,
+            "valid_coordinate_count": 5805,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 215
+          },
+          "left_hand": {
+            "mae": 0.07137566876758368,
+            "rmse": 0.12028533343413293,
+            "cosine_similarity": 0.9863868049118268,
+            "valid_coordinate_count": 13545,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 215
+          },
+          "right_hand": {
+            "mae": 0.03323242227201848,
+            "rmse": 0.0849603176844989,
+            "cosine_similarity": 0.9851172492102303,
+            "valid_coordinate_count": 13545,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 215
+          },
+          "face": {
+            "mae": 0.0065379217862497315,
+            "rmse": 0.010836207222449953,
+            "cosine_similarity": 0.9995510417267015,
+            "valid_coordinate_count": 16770,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 215
+          }
+        },
+        "overall": {
+          "mae": 0.0368924903339658,
+          "rmse": 0.08601843133386927,
+          "cosine_similarity": 0.9861673226903662,
+          "valid_coordinate_count": 49665
+        }
+      }
+    },
+    {
+      "sample_id": "S000195_P0004_T00",
+      "raw": {
+        "android_frames": 53,
+        "offline_frames": 105,
+        "frame_count_difference": -52,
+        "parts": {
+          "body": {
+            "mae": 0.10250269636894242,
+            "rmse": 0.18246830068871817,
+            "cosine_similarity": 0.9681949773938038,
+            "valid_coordinate_count": 1134,
+            "android_missing_rate": 0.6415094339622642,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 42
+          },
+          "left_hand": {
+            "mae": 0.16654995226584335,
+            "rmse": 0.2650050423086614,
+            "cosine_similarity": 0.924604709509737,
+            "valid_coordinate_count": 693,
+            "android_missing_rate": 0.9245283018867925,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 11
+          },
+          "right_hand": {
+            "mae": 0.03345279880390909,
+            "rmse": 0.09107541781167992,
+            "cosine_similarity": 0.9785286027775297,
+            "valid_coordinate_count": 3150,
+            "android_missing_rate": 0.5660377358490566,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 50
+          },
+          "face": {
+            "mae": 0.030990954222337903,
+            "rmse": 0.07934901795050975,
+            "cosine_similarity": 0.9765299168194563,
+            "valid_coordinate_count": 3276,
+            "android_missing_rate": 0.6415094339622642,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 42
+          }
+        },
+        "overall": {
+          "mae": 0.0531394470940631,
+          "rmse": 0.12703161543173855,
+          "cosine_similarity": 0.9650591183321093,
+          "valid_coordinate_count": 8253
+        }
+      },
+      "model": {
+        "android_frames": 104,
+        "offline_frames": 105,
+        "frame_count_difference": -1,
+        "parts": {
+          "body": {
+            "mae": 0.1000569632464563,
+            "rmse": 0.211034250840341,
+            "cosine_similarity": 0.9623647541182294,
+            "valid_coordinate_count": 2835,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 105
+          },
+          "left_hand": {
+            "mae": 0.10418528451383227,
+            "rmse": 0.15357521258845985,
+            "cosine_similarity": 0.9882282018749773,
+            "valid_coordinate_count": 6615,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 105
+          },
+          "right_hand": {
+            "mae": 0.00854888994383163,
+            "rmse": 0.014528518826107114,
+            "cosine_similarity": 0.9996071906185571,
+            "valid_coordinate_count": 6615,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 105
+          },
+          "face": {
+            "mae": 0.00797379892321673,
+            "rmse": 0.01136455298980929,
+            "cosine_similarity": 0.9995409451542887,
+            "valid_coordinate_count": 8190,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 105
+          }
+        },
+        "overall": {
+          "mae": 0.045133105257567314,
+          "rmse": 0.10834660437502756,
+          "cosine_similarity": 0.9797214345947275,
+          "valid_coordinate_count": 24255
+        }
+      }
+    },
+    {
+      "sample_id": "S000196_P0008_T00",
+      "raw": {
+        "android_frames": 73,
+        "offline_frames": 145,
+        "frame_count_difference": -72,
+        "parts": {
+          "body": {
+            "mae": 0.049945275523689346,
+            "rmse": 0.1046423418789208,
+            "cosine_similarity": 0.9858117056708143,
+            "valid_coordinate_count": 3024,
+            "android_missing_rate": 0.26027397260273977,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 112
+          },
+          "left_hand": {
+            "mae": 0.0851074751997385,
+            "rmse": 0.18579342335075488,
+            "cosine_similarity": 0.9398882431187155,
+            "valid_coordinate_count": 4788,
+            "android_missing_rate": 0.547945205479452,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 76
+          },
+          "right_hand": {
+            "mae": 0.029851994852873136,
+            "rmse": 0.08783150667481118,
+            "cosine_similarity": 0.9781232982470373,
+            "valid_coordinate_count": 7056,
+            "android_missing_rate": 0.28767123287671237,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 112
+          },
+          "face": {
+            "mae": 0.013487493618539462,
+            "rmse": 0.04779727410246494,
+            "cosine_similarity": 0.9907847921909317,
+            "valid_coordinate_count": 8736,
+            "android_missing_rate": 0.26027397260273977,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 112
+          }
+        },
+        "overall": {
+          "mae": 0.03757801747048883,
+          "rmse": 0.10750152740936829,
+          "cosine_similarity": 0.9716278460147546,
+          "valid_coordinate_count": 23604
+        }
+      },
+      "model": {
+        "android_frames": 145,
+        "offline_frames": 145,
+        "frame_count_difference": 0,
+        "parts": {
+          "body": {
+            "mae": 0.03777145180420202,
+            "rmse": 0.08036687481983269,
+            "cosine_similarity": 0.9920227013893246,
+            "valid_coordinate_count": 3915,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 145
+          },
+          "left_hand": {
+            "mae": 0.06859914263273816,
+            "rmse": 0.1390090939348108,
+            "cosine_similarity": 0.97385826389858,
+            "valid_coordinate_count": 9135,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 145
+          },
+          "right_hand": {
+            "mae": 0.009602387004491158,
+            "rmse": 0.018095127398217736,
+            "cosine_similarity": 0.9991835169291248,
+            "valid_coordinate_count": 9135,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 145
+          },
+          "face": {
+            "mae": 0.003608330305872506,
+            "rmse": 0.005651821007551542,
+            "cosine_similarity": 0.999874200342215,
+            "valid_coordinate_count": 11310,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 145
+          }
+        },
+        "overall": {
+          "mae": 0.02696093216327687,
+          "rmse": 0.07826281312362676,
+          "cosine_similarity": 0.9868861600726431,
+          "valid_coordinate_count": 33495
+        }
+      }
+    },
+    {
+      "sample_id": "S000201_P0000_T00",
+      "raw": {
+        "android_frames": 69,
+        "offline_frames": 138,
+        "frame_count_difference": -69,
+        "parts": {
+          "body": {
+            "mae": 0.06154359700772929,
+            "rmse": 0.12664985833497722,
+            "cosine_similarity": 0.9818930732310346,
+            "valid_coordinate_count": 2106,
+            "android_missing_rate": 0.46376811594202894,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 78
+          },
+          "left_hand": {
+            "mae": 0.09718374256886786,
+            "rmse": 0.20444258031915336,
+            "cosine_similarity": 0.9324446016482155,
+            "valid_coordinate_count": 2016,
+            "android_missing_rate": 0.8115942028985508,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 32
+          },
+          "right_hand": {
+            "mae": 0.03604589515550324,
+            "rmse": 0.09582514328511738,
+            "cosine_similarity": 0.9759017539525392,
+            "valid_coordinate_count": 5040,
+            "android_missing_rate": 0.46376811594202894,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 80
+          },
+          "face": {
+            "mae": 0.01799153069501814,
+            "rmse": 0.06448684780095175,
+            "cosine_similarity": 0.9869706867713329,
+            "valid_coordinate_count": 6084,
+            "android_missing_rate": 0.46376811594202894,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 78
+          }
+        },
+        "overall": {
+          "mae": 0.04044766001897823,
+          "rmse": 0.11152384067994948,
+          "cosine_similarity": 0.9726876044282043,
+          "valid_coordinate_count": 15246
+        }
+      },
+      "model": {
+        "android_frames": 136,
+        "offline_frames": 138,
+        "frame_count_difference": -2,
+        "parts": {
+          "body": {
+            "mae": 0.0666079748544634,
+            "rmse": 0.12841054149098347,
+            "cosine_similarity": 0.9818559471812944,
+            "valid_coordinate_count": 3726,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 138
+          },
+          "left_hand": {
+            "mae": 0.031634312389551895,
+            "rmse": 0.04566865531134184,
+            "cosine_similarity": 0.9983378496145144,
+            "valid_coordinate_count": 8694,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 138
+          },
+          "right_hand": {
+            "mae": 0.03127161092080302,
+            "rmse": 0.04720616402702257,
+            "cosine_similarity": 0.9967064209671074,
+            "valid_coordinate_count": 8694,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 138
+          },
+          "face": {
+            "mae": 0.004336146630901548,
+            "rmse": 0.006191940549784938,
+            "cosine_similarity": 0.9998786047210048,
+            "valid_coordinate_count": 10764,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 138
+          }
+        },
+        "overall": {
+          "mae": 0.02640566202092291,
+          "rmse": 0.05582850082288542,
+          "cosine_similarity": 0.9949612957350823,
+          "valid_coordinate_count": 31878
+        }
+      }
+    },
+    {
+      "sample_id": "S000213_P0004_T00",
+      "raw": {
+        "android_frames": 47,
+        "offline_frames": 94,
+        "frame_count_difference": -47,
+        "parts": {
+          "body": {
+            "mae": 0.051016650075097314,
+            "rmse": 0.10206863595499004,
+            "cosine_similarity": 0.9864975584119141,
+            "valid_coordinate_count": 1728,
+            "android_missing_rate": 0.34042553191489366,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 64
+          },
+          "left_hand": {
+            "mae": 0.19699173779156195,
+            "rmse": 0.34661339029712784,
+            "cosine_similarity": 0.8632806412776114,
+            "valid_coordinate_count": 1512,
+            "android_missing_rate": 0.8085106382978724,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 24
+          },
+          "right_hand": {
+            "mae": 0.04968853294392167,
+            "rmse": 0.12133084311865683,
+            "cosine_similarity": 0.9473015296935292,
+            "valid_coordinate_count": 3780,
+            "android_missing_rate": 0.44680851063829785,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 60
+          },
+          "face": {
+            "mae": 0.009256847041680675,
+            "rmse": 0.03689136231880768,
+            "cosine_similarity": 0.9947093439978184,
+            "valid_coordinate_count": 4992,
+            "android_missing_rate": 0.34042553191489366,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 64
+          }
+        },
+        "overall": {
+          "mae": 0.051618474344880434,
+          "rmse": 0.14771409501319507,
+          "cosine_similarity": 0.9463310076349907,
+          "valid_coordinate_count": 12012
+        }
+      },
+      "model": {
+        "android_frames": 92,
+        "offline_frames": 94,
+        "frame_count_difference": -2,
+        "parts": {
+          "body": {
+            "mae": 0.05215470488963603,
+            "rmse": 0.10826365602413035,
+            "cosine_similarity": 0.9852835959153227,
+            "valid_coordinate_count": 2538,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 94
+          },
+          "left_hand": {
+            "mae": 0.18873133439057962,
+            "rmse": 0.277490771290588,
+            "cosine_similarity": 0.952767912233252,
+            "valid_coordinate_count": 5922,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 94
+          },
+          "right_hand": {
+            "mae": 0.04284610175260379,
+            "rmse": 0.08382613090772997,
+            "cosine_similarity": 0.9851468476015796,
+            "valid_coordinate_count": 5922,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 94
+          },
+          "face": {
+            "mae": 0.004051956724128675,
+            "rmse": 0.0052546907007568365,
+            "cosine_similarity": 0.9998989299216472,
+            "valid_coordinate_count": 7332,
+            "android_missing_rate": 0.0,
+            "offline_missing_rate": 0.0,
+            "compared_frames": 94
+          }
+        },
+        "overall": {
+          "mae": 0.07062168023170029,
+          "rmse": 0.15587182525484355,
+          "cosine_similarity": 0.961033304948311,
+          "valid_coordinate_count": 21714
+        }
+      }
+    }
+  ]
+}

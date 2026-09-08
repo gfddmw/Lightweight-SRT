@@ -131,6 +131,59 @@ def test_prepare_video_batch_records_whole_clip_alignment_mode(tmp_path):
     assert manifest["video_sequence_mode"] == "whole_clip_aligned"
 
 
+def test_prepare_video_batch_records_optimized_task_schedule_and_feature_dump(tmp_path):
+    video = tmp_path / "source.mp4"
+    video.write_bytes(b"video")
+
+    batch = prepare_batch(
+        [EvaluationSample("sample", "hello", video)],
+        mode="video",
+        destination=tmp_path / "batch",
+        pose_interval=3,
+        face_interval=5,
+        hand_detection_confidence=0.4,
+        dump_features=True,
+    )
+
+    manifest = json.loads(batch.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["pose_interval"] == 3
+    assert manifest["face_interval"] == 5
+    assert manifest["hand_detection_confidence"] == 0.4
+    assert manifest["dump_features"] is True
+
+
+@pytest.mark.parametrize("field,value", [("pose_interval", 0), ("face_interval", 16)])
+def test_prepare_video_batch_rejects_invalid_task_intervals(tmp_path, field, value):
+    video = tmp_path / "source.mp4"
+    video.write_bytes(b"video")
+    kwargs = {field: value}
+
+    with pytest.raises(ValueError, match="interval"):
+        prepare_batch(
+            [EvaluationSample("sample", "hello", video)],
+            mode="video",
+            destination=tmp_path / "batch",
+            **kwargs,
+        )
+
+
+@pytest.mark.parametrize("confidence", [0.09, 0.91])
+def test_prepare_video_batch_rejects_invalid_hand_detection_confidence(
+    tmp_path,
+    confidence,
+):
+    video = tmp_path / "source.mp4"
+    video.write_bytes(b"video")
+
+    with pytest.raises(ValueError, match="hand detection confidence"):
+        prepare_batch(
+            [EvaluationSample("sample", "hello", video)],
+            mode="video",
+            destination=tmp_path / "batch",
+            hand_detection_confidence=confidence,
+        )
+
+
 def test_prepare_video_batch_rejects_unknown_sequence_mode(tmp_path):
     video = tmp_path / "source.mp4"
     video.write_bytes(b"video")
