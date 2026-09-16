@@ -20,6 +20,17 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    flavorDimensions += "frontEnd"
+    productFlavors {
+        create("threeTasks") {
+            dimension = "frontEnd"
+            isDefault = true
+        }
+        create("holisticCanary") {
+            dimension = "frontEnd"
+        }
+    }
+
     packaging {
         jniLibs {
             useLegacyPackaging = true
@@ -74,8 +85,12 @@ dependencies {
     // Security
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
-    // MediaPipe
-    implementation("com.google.mediapipe:tasks-vision:0.10.14")
+    // MediaPipe front ends stay variant-isolated until the P0 Oracle gate is met.
+    "threeTasksImplementation"("com.google.mediapipe:tasks-vision:0.10.14")
+    "holisticCanaryImplementation"("com.google.mediapipe:tasks-vision:1.0.0") {
+        exclude(group = "com.google.protobuf", module = "protobuf-javalite")
+    }
+    "holisticCanaryImplementation"("com.google.protobuf:protobuf-java:3.25.5")
 
     // Room
     val roomVersion = "2.6.1"

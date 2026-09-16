@@ -4,8 +4,6 @@ from typing import Optional, Dict, Any
 from pathlib import Path
 import sys
 
-from src.student_model.architecture.mphf_lite import MPHFLiteFusion
-
 # 确保项目根目录在 sys.path 中，以便直接运行测试
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
@@ -176,21 +174,9 @@ class CSLTModel(nn.Module):
         temporal_adapter_type="legacy",
         temporal_adapter_bottleneck_channels=256,
         temporal_adapter_dropout=0.1,
-        mphf_lite_enabled=False,
-        mphf_lite_bottleneck_dim=96,
-        mphf_lite_part_dropout=0.1,
     ):
         super().__init__()
         self.encoder = encoder
-        self.mphf_lite = (
-            MPHFLiteFusion(
-                feature_dim=in_channels,
-                bottleneck_dim=mphf_lite_bottleneck_dim,
-                part_dropout=mphf_lite_part_dropout,
-            )
-            if mphf_lite_enabled
-            else None
-        )
         if temporal_adapter_type == "legacy":
             self.temporal_adapter = TemporalAdapter(
                 input_channels=in_channels,
@@ -228,9 +214,6 @@ class CSLTModel(nn.Module):
         params = list(self.encoder.parameters()) + \
                  list(self.temporal_adapter.parameters()) + \
                  list(self.ctc_head.parameters())
-        if self.mphf_lite is not None:
-            params.extend(self.mphf_lite.parameters())
-        
         if self.use_translation_decoder and self.translation_decoder is not None:
             params.extend(self.translation_decoder.get_trainable_params())
         
@@ -286,13 +269,6 @@ class CSLTModel(nn.Module):
                 motion=motion,
                 return_sequence=True,
             )
-        d3_anchor_feat = feat
-        if self.mphf_lite is not None:
-            if part_features is None:
-                raise ValueError(
-                    "MPHF-Lite requires an encoder that exposes part_features"
-                )
-            feat = self.mphf_lite(d3_anchor_feat, part_features)
         # 时序下采样和特征映射 [B, T_out, out_channels] (默认 out_channels = 1024)
         adapted_feat = self.temporal_adapter(feat)
         # 获取 CTC 预测 logits [B, T_out, num_classes] (默认 num_classes = 2005)
@@ -307,9 +283,6 @@ class CSLTModel(nn.Module):
             output_dict["branch_features"] = branch_features
         if part_features is not None:
             output_dict["part_features"] = part_features
-        if self.mphf_lite is not None:
-            output_dict["d3_anchor_feat"] = d3_anchor_feat
-        
         # 如果启用翻译解码器且提供了输入
         if self.use_translation_decoder and self.translation_decoder is not None and decoder_input_ids is not None:
             translation_outputs = self.translation_decoder(

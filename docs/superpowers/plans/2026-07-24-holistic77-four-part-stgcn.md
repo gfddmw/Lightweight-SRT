@@ -241,5 +241,4 @@ Instantiate the production holistic77 encoder and `CSLTModel`, run a short rando
 
 - [ ] **Step 4: Review requirements**
 
-Confirm the implementation supplies 77 points, four independent part signals, shared hand weights initialized from WLASL only, randomly initialized body/face branches, no mandatory C2ST/AuxCTC, logits KD 0.03 compatibility, and old hand42 evaluation compatibility.
-
+Confirm the implementation supplies 77 points, four independent part signals, shared hand weights initialized from WLASL only, randomly initialized body/face branches, optional logits KD compatibility, and old hand42 evaluation compatibility.

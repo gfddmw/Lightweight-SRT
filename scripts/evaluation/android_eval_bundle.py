@@ -6,9 +6,17 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import struct
-from typing import Sequence
+from typing import Mapping, Sequence
 
 import numpy as np
+
+from scripts.evaluation.android_run_contract import (
+    normalize_run_contract,
+    require_available_evaluation_semantics,
+    run_id,
+    validate_evaluation_semantics,
+    validate_run_contract,
+)
 
 
 SRTF_MAGIC = b"SRTF"
@@ -112,11 +120,18 @@ def prepare_batch(
     pose_interval: int = 3,
     face_interval: int = 5,
     hand_detection_confidence: float = 0.5,
+    hand_presence_confidence: float | None = None,
+    hand_tracking_confidence: float | None = None,
+    front_end: str = "three_tasks",
     dump_features: bool = False,
+    evaluation_semantics: str | None = None,
+    run_contract: Mapping[str, object] | None = None,
 ) -> PreparedBatch:
     """Create a device manifest and a host-to-private-storage transfer list."""
     if mode not in {"features", "video"}:
         raise ValueError(f"unsupported evaluation mode: {mode}")
+    if front_end not in {"three_tasks", "holistic_canary"}:
+        raise ValueError(f"unsupported Android front end: {front_end}")
     if not samples:
         raise ValueError("cannot prepare an empty evaluation batch")
     if mode == "video" and not 10.0 <= target_fps <= 15.0:
@@ -129,8 +144,62 @@ def prepare_batch(
         raise ValueError("video pose interval must be between 1 and 15")
     if mode == "video" and not 1 <= face_interval <= 15:
         raise ValueError("video face interval must be between 1 and 15")
-    if mode == "video" and not 0.1 <= hand_detection_confidence <= 0.9:
-        raise ValueError("video hand detection confidence must be between 0.1 and 0.9")
+    hand_presence_confidence = (
+        hand_detection_confidence
+        if hand_presence_confidence is None
+        else hand_presence_confidence
+    )
+    hand_tracking_confidence = (
+        hand_detection_confidence
+        if hand_tracking_confidence is None
+        else hand_tracking_confidence
+    )
+    for name, confidence in (
+        ("detection", hand_detection_confidence),
+        ("presence", hand_presence_confidence),
+        ("tracking", hand_tracking_confidence),
+    ):
+        if mode == "video" and not 0.1 <= confidence <= 0.9:
+            raise ValueError(f"video hand {name} confidence must be between 0.1 and 0.9")
+    if evaluation_semantics is not None or run_contract is not None:
+        validate_evaluation_semantics(
+            mode=mode,
+            evaluation_semantics=evaluation_semantics,
+            sequence_mode=video_sequence_mode,
+        )
+    if evaluation_semantics is not None and run_contract is None:
+        raise ValueError(
+            "explicit evaluation semantics require an immutable run contract; "
+            "legacy schema v1 cannot carry new P0 semantics"
+        )
+    if run_contract is not None:
+        validate_run_contract(run_contract)
+        assert evaluation_semantics is not None
+        require_available_evaluation_semantics(evaluation_semantics)
+        if run_contract["evaluation_semantics"] != evaluation_semantics:
+            raise ValueError("run contract evaluation semantics do not match the batch")
+        if str(run_contract.get("front_end", "three_tasks")) != front_end:
+            raise ValueError("run contract front end does not match the batch")
+        if float(run_contract["video_target_fps"]) != float(target_fps):
+            raise ValueError("run contract video target FPS does not match the batch")
+        scheduling = run_contract["scheduling"]
+        assert isinstance(scheduling, Mapping)
+        if scheduling.get("pose_interval") != pose_interval:
+            raise ValueError("run contract pose interval does not match the batch")
+        if scheduling.get("face_interval") != face_interval:
+            raise ValueError("run contract face interval does not match the batch")
+        if float(scheduling.get("hand_detection_confidence", float("nan"))) != float(
+            hand_detection_confidence
+        ):
+            raise ValueError("run contract hand detection confidence does not match the batch")
+        if float(scheduling.get("hand_presence_confidence", float("nan"))) != float(
+            hand_presence_confidence
+        ):
+            raise ValueError("run contract hand presence confidence does not match the batch")
+        if float(scheduling.get("hand_tracking_confidence", float("nan"))) != float(
+            hand_tracking_confidence
+        ):
+            raise ValueError("run contract hand tracking confidence does not match the batch")
     destination = Path(destination)
     input_dir = destination / "inputs"
     input_dir.mkdir(parents=True, exist_ok=True)
@@ -156,17 +225,25 @@ def prepare_batch(
         )
     manifest_path = destination / "manifest.json"
     manifest: dict[str, object] = {
-        "schema_version": 1,
+        "schema_version": 2 if run_contract is not None else 1,
         "mode": mode,
         "samples": manifest_samples,
     }
     if mode == "video":
+        manifest["front_end"] = front_end
         manifest["target_fps"] = float(target_fps)
         manifest["video_sequence_mode"] = video_sequence_mode
         manifest["pose_interval"] = int(pose_interval)
         manifest["face_interval"] = int(face_interval)
         manifest["hand_detection_confidence"] = float(hand_detection_confidence)
+        manifest["hand_presence_confidence"] = float(hand_presence_confidence)
+        manifest["hand_tracking_confidence"] = float(hand_tracking_confidence)
         manifest["dump_features"] = bool(dump_features)
+        if evaluation_semantics is not None:
+            manifest["evaluation_semantics"] = evaluation_semantics
+        if run_contract is not None:
+            manifest["run_contract"] = normalize_run_contract(run_contract)
+            manifest["run_id"] = run_id(run_contract)
     manifest_path.write_text(
         json.dumps(
             manifest,

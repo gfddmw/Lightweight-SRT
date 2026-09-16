@@ -2,20 +2,23 @@ package com.example.srt_app.evaluation
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Matrix
 import android.os.SystemClock
 import com.example.srt_app.ml.HolisticFrameAssembler
+import com.example.srt_app.ml.AndroidFrontEnd
+import com.example.srt_app.ml.HandIdentityTracker
 import com.example.srt_app.ml.CSL_DAILY_POINT_COUNT
 import com.example.srt_app.ml.HolisticResultCoordinator
 import com.example.srt_app.ml.HolisticTaskSchedule
 import com.example.srt_app.ml.LabeledHandLandmarks
 import com.example.srt_app.ml.NormalizedPoint
-import com.example.srt_app.ml.assignSignerHands
 import com.example.srt_app.ml.evaluation.HolisticEvaluationSession
 import com.example.srt_app.ml.evaluation.HolisticFeature
 import com.example.srt_app.ml.evaluation.HolisticFeatureFile
 import com.example.srt_app.ml.evaluation.OfflineAlignedSequenceSession
 import com.example.srt_app.ml.evaluation.VideoSequenceMode
-import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.framework.image.MPImage
 import com.google.mediapipe.tasks.components.containers.NormalizedLandmark
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
@@ -26,6 +29,9 @@ import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
 import java.io.Closeable
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 internal data class VideoPipelineResult(
@@ -44,6 +50,11 @@ internal data class VideoPipelineResult(
     val droppedShortSegments: Int,
     val preprocessingMs: Long,
     val videoDecodeMs: Long,
+    val codecWaitMs: Long,
+    val planeCopyMs: Long,
+    val yuvConversionMs: Long,
+    val bitmapAllocationMs: Long,
+    val resizeMs: Long,
     val handLandmarkerMs: Long,
     val poseLandmarkerMs: Long,
     val faceLandmarkerMs: Long,
@@ -51,12 +62,23 @@ internal data class VideoPipelineResult(
     val endpointDetectionMs: Long,
     val rawFeature: HolisticFeature?,
     val modelFeature: HolisticFeature?,
+    val canonicalFrames: List<CanonicalFrameFingerprint>?,
+)
+
+internal data class CanonicalFrameFingerprint(
+    val timestampUs: Long,
+    val sha256: String,
+    val width: Int,
+    val height: Int,
 )
 
 /** Synchronous replay of the app's MediaPipe-to-sequence path for prerecorded clips. */
 internal class CslDailyVideoPipeline(
     context: Context,
     handDetectionConfidence: Float = DEFAULT_HAND_DETECTION_CONFIDENCE,
+    handPresenceConfidence: Float = handDetectionConfidence,
+    handTrackingConfidence: Float = handDetectionConfidence,
+    private val frontEnd: AndroidFrontEnd = AndroidFrontEnd.THREE_TASKS,
     private val targetFps: Double = DEFAULT_TARGET_FPS,
     private val sequenceMode: VideoSequenceMode = VideoSequenceMode.ENDPOINT,
     private val poseInterval: Int = DEFAULT_POSE_INTERVAL,
@@ -64,18 +86,23 @@ internal class CslDailyVideoPipeline(
     private val dumpFeatures: Boolean = false,
     private val reportProgress: (String) -> Unit = {},
 ) : Closeable {
-    private val hands = HandLandmarker.createFromOptions(
+    private val integratedLandmarker = createVariantFrameLandmarker(
+        context = context,
+        frontEnd = frontEnd,
+        handConfidence = handPresenceConfidence,
+    )
+    private val hands = integratedLandmarker?.let { null } ?: HandLandmarker.createFromOptions(
         context,
         HandLandmarker.HandLandmarkerOptions.builder()
             .setBaseOptions(baseOptions(HAND_TASK))
             .setRunningMode(RunningMode.VIDEO)
             .setNumHands(2)
             .setMinHandDetectionConfidence(handDetectionConfidence)
-            .setMinHandPresenceConfidence(handDetectionConfidence)
-            .setMinTrackingConfidence(handDetectionConfidence)
+            .setMinHandPresenceConfidence(handPresenceConfidence)
+            .setMinTrackingConfidence(handTrackingConfidence)
             .build(),
     )
-    private val pose = PoseLandmarker.createFromOptions(
+    private val pose = integratedLandmarker?.let { null } ?: PoseLandmarker.createFromOptions(
         context,
         PoseLandmarker.PoseLandmarkerOptions.builder()
             .setBaseOptions(baseOptions(POSE_TASK))
@@ -86,7 +113,7 @@ internal class CslDailyVideoPipeline(
             .setMinTrackingConfidence(AUXILIARY_DETECTION_CONFIDENCE)
             .build(),
     )
-    private val face = FaceLandmarker.createFromOptions(
+    private val face = integratedLandmarker?.let { null } ?: FaceLandmarker.createFromOptions(
         context,
         FaceLandmarker.FaceLandmarkerOptions.builder()
             .setBaseOptions(baseOptions(FACE_TASK))
@@ -117,10 +144,21 @@ internal class CslDailyVideoPipeline(
             faceInterval = faceInterval,
         )
         val coordinator = HolisticResultCoordinator(HolisticFrameAssembler())
-        val decoder = SequentialMediaCodecVideoDecoder(targetFps, reportProgress)
+        val handIdentityTracker = HandIdentityTracker()
+        val decoder = SequentialMediaCodecVideoDecoder(
+            targetFps = targetFps,
+            frameInputPath = frontEnd.frameInputPath,
+            materializeBitmapForFingerprint = dumpFeatures,
+            reportProgress = reportProgress,
+        )
         val landmarkerTimings = LandmarkerTimings()
         val outputs = mutableListOf<FloatArray>()
         val rawFrames = if (dumpFeatures) mutableListOf<FloatArray>() else null
+        val canonicalFrames = if (dumpFeatures) {
+            mutableListOf<CanonicalFrameFingerprint>()
+        } else {
+            null
+        }
         var handDetectedFrames = 0
         var leftHandDetectedFrames = 0
         var rightHandDetectedFrames = 0
@@ -134,13 +172,15 @@ internal class CslDailyVideoPipeline(
                 "sequence_mode=${sequenceMode.manifestName} file=${video.name}",
         )
         val decodeResult = decoder.decode(video) {
-                bitmap,
-                localTimestampMs,
+                image,
+                fingerprintBitmap,
+                localTimestampUs,
                 decodedFrames,
                 sampledFrames,
                 decodeElapsedNs,
                 rotationDegrees,
             ->
+            val localTimestampMs = localTimestampUs / MICROSECONDS_PER_MILLISECOND
             if (sampledFrames == 1) {
                 reportProgress("video_frame phase=mediapipe event=start sampled_frames=1")
             }
@@ -152,13 +192,23 @@ internal class CslDailyVideoPipeline(
             val options = ImageProcessingOptions.builder()
                 .setRotationDegrees(rotationDegrees)
                 .build()
+            canonicalFrames?.add(
+                canonicalFrameFingerprint(
+                    requireNotNull(fingerprintBitmap) {
+                        "feature dumping requires a materialized fingerprint bitmap"
+                    },
+                    rotationDegrees,
+                    localTimestampUs,
+                ),
+            )
             val observation = detectFrame(
-                bitmap = bitmap,
+                image = image,
                 options = options,
                 taskTimestampMs = taskTimestampMs,
                 decision = schedule.next(forceAuxiliaryRefresh),
                 recentHandsDetected = recentHandsDetected,
                 coordinator = coordinator,
+                handIdentityTracker = handIdentityTracker,
                 timings = landmarkerTimings,
             )
             if (sampledFrames == 1) {
@@ -248,6 +298,11 @@ internal class CslDailyVideoPipeline(
             droppedShortSegments = endpointSession?.droppedShortSegments ?: 0,
             preprocessingMs = SystemClock.elapsedRealtime() - startedAt,
             videoDecodeMs = decodeResult.decodeElapsedNs.toMilliseconds(),
+            codecWaitMs = decodeResult.stageTimings.codecWaitNs.toMilliseconds(),
+            planeCopyMs = decodeResult.stageTimings.planeCopyNs.toMilliseconds(),
+            yuvConversionMs = decodeResult.stageTimings.yuvConversionNs.toMilliseconds(),
+            bitmapAllocationMs = decodeResult.stageTimings.bitmapAllocationNs.toMilliseconds(),
+            resizeMs = decodeResult.stageTimings.resizeNs.toMilliseconds(),
             handLandmarkerMs = landmarkerTimings.handNs.toMilliseconds(),
             poseLandmarkerMs = landmarkerTimings.poseNs.toMilliseconds(),
             faceLandmarkerMs = landmarkerTimings.faceNs.toMilliseconds(),
@@ -260,33 +315,111 @@ internal class CslDailyVideoPipeline(
                 ).toMilliseconds(),
             rawFeature = rawFeature,
             modelFeature = modelFeature,
+            canonicalFrames = canonicalFrames?.toList(),
         )
     }
 
-    private fun detectFrame(
+    private fun canonicalFrameFingerprint(
         bitmap: Bitmap,
+        rotationDegrees: Int,
+        presentationTimeUs: Long,
+    ): CanonicalFrameFingerprint {
+        val normalizedRotation = ((rotationDegrees % 360) + 360) % 360
+        require(normalizedRotation % 90 == 0)
+        val canonical = if (normalizedRotation == 0) {
+            bitmap
+        } else {
+            val matrix = Matrix().apply { postRotate(normalizedRotation.toFloat()) }
+            Bitmap.createBitmap(
+                bitmap, 0, 0, bitmap.width, bitmap.height, matrix, false,
+            )
+        }
+        try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            digest.update(
+                ByteBuffer.allocate(2 * Int.SIZE_BYTES)
+                    .order(ByteOrder.LITTLE_ENDIAN)
+                    .putInt(canonical.width)
+                    .putInt(canonical.height)
+                    .array(),
+            )
+            val pixels = IntArray(canonical.width)
+            val row = ByteArray(canonical.width * 3)
+            for (y in 0 until canonical.height) {
+                canonical.getPixels(pixels, 0, canonical.width, 0, y, canonical.width, 1)
+                pixels.forEachIndexed { index, pixel ->
+                    row[index * 3] = Color.red(pixel).toByte()
+                    row[index * 3 + 1] = Color.green(pixel).toByte()
+                    row[index * 3 + 2] = Color.blue(pixel).toByte()
+                }
+                digest.update(row)
+            }
+            return CanonicalFrameFingerprint(
+                timestampUs = presentationTimeUs,
+                sha256 = digest.digest().joinToString("") { byte -> "%02x".format(byte) },
+                width = canonical.width,
+                height = canonical.height,
+            )
+        } finally {
+            if (canonical !== bitmap) canonical.recycle()
+        }
+    }
+
+    private fun detectFrame(
+        image: MPImage,
         options: ImageProcessingOptions,
         taskTimestampMs: Long,
         decision: com.example.srt_app.ml.HolisticTaskDecision,
         recentHandsDetected: Boolean,
         coordinator: HolisticResultCoordinator,
+        handIdentityTracker: HandIdentityTracker,
         timings: LandmarkerTimings,
     ): FrameObservation {
-        val image = BitmapImageBuilder(bitmap).build()
-        try {
-            if (recentHandsDetected && decision.runPose) {
+        integratedLandmarker?.let { landmarker ->
+            val result = landmarker.detect(image, options, taskTimestampMs)
+            timings.handFrames += 1
+            timings.poseFrames += 1
+            timings.faceFrames += 1
+            timings.handNs += result.elapsedNs
+            val frame = HolisticFrameAssembler().assemble(
+                pose = result.pose,
+                leftHand = result.leftHand,
+                rightHand = result.rightHand,
+                face = result.face,
+            )
+            return FrameObservation(
+                frame = frame,
+                wrist = result.leftHand?.firstOrNull()
+                    ?: result.rightHand?.firstOrNull(),
+                leftHandDetected = result.leftHand != null,
+                rightHandDetected = result.rightHand != null,
+                handednessConflictResolved = false,
+            )
+        }
+        run {
+            if (decision.runPose) {
                 val startedAt = SystemClock.elapsedRealtimeNanos()
-                val result = pose.detectForVideo(image, options, taskTimestampMs)
+                val result = requireNotNull(pose).detectForVideo(
+                    image,
+                    options,
+                    taskTimestampMs,
+                )
                 timings.poseFrames += 1
                 timings.poseNs += SystemClock.elapsedRealtimeNanos() - startedAt
+                val posePoints = result.landmarks().firstOrNull()?.toPoints()
+                handIdentityTracker.updatePose(taskTimestampMs, posePoints)
                 coordinator.updatePose(
                     taskTimestampMs,
-                    result.landmarks().firstOrNull()?.toPoints(),
+                    posePoints,
                 )
             }
             if (recentHandsDetected && decision.runFace) {
                 val startedAt = SystemClock.elapsedRealtimeNanos()
-                val result = face.detectForVideo(image, options, taskTimestampMs)
+                val result = requireNotNull(face).detectForVideo(
+                    image,
+                    options,
+                    taskTimestampMs,
+                )
                 timings.faceFrames += 1
                 timings.faceNs += SystemClock.elapsedRealtimeNanos() - startedAt
                 coordinator.updateFace(
@@ -298,13 +431,21 @@ internal class CslDailyVideoPipeline(
                 reportProgress("video_frame phase=hand_landmarker event=start sampled_frames=1")
             }
             val handStartedAt = SystemClock.elapsedRealtimeNanos()
-            val handResult = hands.detectForVideo(image, options, taskTimestampMs)
+            val handResult = requireNotNull(hands).detectForVideo(
+                image,
+                options,
+                taskTimestampMs,
+            )
             timings.handFrames += 1
             timings.handNs += SystemClock.elapsedRealtimeNanos() - handStartedAt
             if (taskTimestampMs == 0L) {
                 reportProgress("video_frame phase=hand_landmarker event=complete sampled_frames=1")
             }
-            val assignedHands = assignHands(handResult)
+            val assignedHands = assignHands(
+                result = handResult,
+                timestampMs = taskTimestampMs,
+                handIdentityTracker = handIdentityTracker,
+            )
             val leftHand = assignedHands.left
             val rightHand = assignedHands.right
             val coordinated = coordinator.assemble(taskTimestampMs, leftHand, rightHand)
@@ -316,21 +457,21 @@ internal class CslDailyVideoPipeline(
                 rightHandDetected = rightHand != null,
                 handednessConflictResolved = assignedHands.conflictResolved,
             )
-        } finally {
-            image.close()
         }
     }
 
     private fun assignHands(
         result: com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult,
-    ) = assignSignerHands(
+        timestampMs: Long,
+        handIdentityTracker: HandIdentityTracker,
+    ) = handIdentityTracker.assign(
+        timestampMs = timestampMs,
         candidates = result.landmarks().mapIndexed { index, landmarks ->
+            val handedness = result.handedness().getOrNull(index)?.firstOrNull()
             LabeledHandLandmarks(
-                label = result.handedness().getOrNull(index)
-                    ?.firstOrNull()
-                    ?.categoryName()
-                    .orEmpty(),
+                label = handedness?.categoryName().orEmpty(),
                 points = landmarks.toPoints(),
+                handednessScore = handedness?.score() ?: 0.0f,
             )
         },
         inputMirrored = false,
@@ -341,9 +482,10 @@ internal class CslDailyVideoPipeline(
     }
 
     override fun close() {
-        hands.close()
-        pose.close()
-        face.close()
+        integratedLandmarker?.close()
+        hands?.close()
+        pose?.close()
+        face?.close()
     }
 
     private data class FrameObservation(
@@ -383,5 +525,6 @@ internal class CslDailyVideoPipeline(
         const val AUXILIARY_DETECTION_CONFIDENCE = 0.5f
         const val PROGRESS_FRAME_INTERVAL = 10
         const val CHANNEL_COUNT = 3
+        const val MICROSECONDS_PER_MILLISECOND = 1_000L
     }
 }

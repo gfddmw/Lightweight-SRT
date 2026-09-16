@@ -31,7 +31,6 @@ from src.student_model.architecture.four_part_stgcn import (
     FourPartStreamSTGCN,
 )
 from src.student_model.architecture.cslt_model import CSLTModel
-from src.student_model.architecture.c2st import C2STContextualTransducer
 from src.student_model.evaluation.ctc_decoder import (
     NGramLanguageModel,
     ctc_prefix_beam_decode,
@@ -167,90 +166,6 @@ def resolve_temporal_adapter_config(
         'bottleneck_channels': bottleneck_channels,
         'dropout': dropout,
     }
-
-
-def resolve_mphf_lite_config(checkpoint_state=None, run_metadata=None):
-    """Auto-detect MPHF-Lite shape from model weights and metadata."""
-    checkpoint_state = checkpoint_state or {}
-    run_metadata = run_metadata or {}
-    projection_key = 'mphf_lite.input_projection.weight'
-    checkpoint_enabled = projection_key in checkpoint_state
-    metadata_enabled = bool(run_metadata.get('mphf_lite_enabled', False))
-    enabled = checkpoint_enabled or metadata_enabled
-    if checkpoint_enabled:
-        bottleneck_dim = int(checkpoint_state[projection_key].shape[0])
-    else:
-        bottleneck_dim = int(run_metadata.get('mphf_lite_bottleneck_dim', 96))
-    part_dropout = float(run_metadata.get('mphf_lite_part_dropout', 0.1))
-    if bottleneck_dim <= 0:
-        raise ValueError('MPHF-Lite bottleneck must be positive')
-    if not 0 <= part_dropout < 1:
-        raise ValueError('MPHF-Lite part dropout must be in [0, 1)')
-    return {
-        'enabled': enabled,
-        'bottleneck_dim': bottleneck_dim,
-        'part_dropout': part_dropout,
-    }
-
-
-def extract_c2st_state_dict(checkpoint):
-    """Extract a full-C2ST sidecar state from new, legacy, or raw payloads."""
-    if not isinstance(checkpoint, dict):
-        raise ValueError("C2ST checkpoint must contain a state dictionary")
-    for key in (
-        'c2st_module_state_dict',
-        'c2st_decoder_state_dict',
-        'state_dict',
-    ):
-        state_dict = checkpoint.get(key)
-        if isinstance(state_dict, dict):
-            return state_dict
-    if checkpoint and all(
-        isinstance(key, str) and torch.is_tensor(value)
-        for key, value in checkpoint.items()
-    ):
-        return checkpoint
-    raise ValueError("checkpoint does not contain a C2ST state dictionary")
-
-
-def build_c2st_transducer(*, run_metadata, state_dict, device):
-    """Reconstruct the full C2ST module exactly from run metadata."""
-    run_metadata = dict(run_metadata or {})
-    if run_metadata.get('c2st_type') != 'full':
-        raise ValueError(
-            "run metadata does not describe a full C2ST transducer"
-        )
-    transducer = C2STContextualTransducer(
-        local_visual_dim=768,
-        global_visual_dim=1024,
-        num_classes=2005,
-        blank_id=2004,
-        d_model=int(run_metadata.get('c2st_d_model', 256)),
-        language_num_layers=int(
-            run_metadata.get('c2st_language_num_layers', 2)
-        ),
-        dropout=float(run_metadata.get('c2st_dropout', 0.1)),
-        consistency_weight=float(
-            run_metadata.get('c2st_consistency_weight', 1.0)
-        ),
-        sequence_calibration_weight=float(
-            run_metadata.get('c2st_sequence_calibration_weight', 1.0)
-        ),
-        calibration_beam_width=int(
-            run_metadata.get('c2st_calibration_beam_width', 4)
-        ),
-        calibration_token_top_k=int(
-            run_metadata.get('c2st_calibration_token_top_k', 4)
-        ),
-        max_target_length=int(
-            run_metadata.get('c2st_max_target_length', 64)
-        ),
-        gloss_token_min_id=int(
-            run_metadata.get('c2st_gloss_token_min_id', 4)
-        ),
-    )
-    transducer.load_state_dict(state_dict, strict=True)
-    return transducer.to(device).eval()
 
 
 def prepare_evaluation_input(batch, device, skeleton_layout="hand42"):
@@ -400,31 +315,19 @@ def ctc_greedy_decode(ctc_logits, input_lengths, blank_id=2004):
 def evaluate_model(model, dataloader, device, id_to_gloss, fp16=False,
                    show_progress=True, description="Evaluating",
                    decoder="greedy", decoder_options=None,
-                   skeleton_layout="hand42", c2st_transducer=None,
+                   skeleton_layout="hand42",
                    ctc_temperature=1.0, ctc_blank_bias=0.0):
     """Evaluate an in-memory CSLT model and restore its previous mode."""
     was_training = model.training
     model.eval()
     all_references_ids = []
     all_references_words = []
-    hypothesis_keys = ("ctc", "c2st") if decoder == "dual" else ("primary",)
-    all_hypotheses_ids = {key: [] for key in hypothesis_keys}
-    all_hypotheses_words = {key: [] for key in hypothesis_keys}
+    all_hypotheses_ids = {"primary": []}
+    all_hypotheses_words = {"primary": []}
     iterator = tqdm(dataloader, desc=description) if show_progress else dataloader
     decoder_options = dict(decoder_options or {})
-    if decoder not in {"greedy", "beam", "c2st", "dual"}:
+    if decoder not in {"greedy", "beam"}:
         raise ValueError(f"Unsupported decoder: {decoder}")
-    if decoder in {"c2st", "dual"} and c2st_transducer is None:
-        raise ValueError(
-            "c2st_transducer is required for C2ST/dual decoding"
-        )
-    c2st_was_training = (
-        c2st_transducer.training
-        if c2st_transducer is not None
-        else None
-    )
-    if c2st_transducer is not None:
-        c2st_transducer.eval()
 
     try:
         with torch.no_grad():
@@ -439,39 +342,21 @@ def evaluate_model(model, dataloader, device, id_to_gloss, fp16=False,
                 with torch.amp.autocast(device_type="cuda", enabled=fp16):
                     outputs = model(joints=joints, bones=bones, motion=motion)
                     ctc_logits = outputs["ctc_logits"]
-                    if decoder in {"greedy", "beam", "dual"}:
-                        ctc_logits = calibrate_ctc_logits(
-                            ctc_logits,
-                            blank_id=2004,
-                            temperature=ctc_temperature,
-                            blank_bias=ctc_blank_bias,
-                        )
+                    ctc_logits = calibrate_ctc_logits(
+                        ctc_logits,
+                        blank_id=2004,
+                        temperature=ctc_temperature,
+                        blank_bias=ctc_blank_bias,
+                    )
 
                 decoded_by_key = {}
-                if decoder in {"c2st", "dual"}:
-                    student_lengths = (input_lengths - 1) // 4 + 1
-                    with torch.amp.autocast(
-                        device_type="cuda",
-                        enabled=fp16,
-                    ):
-                        c2st_predictions = c2st_transducer.decode(
-                            local_features=outputs["encoder_feat"],
-                            global_features=outputs["adapted_feat"],
-                            visual_lengths=student_lengths,
-                            **decoder_options,
-                        )
-                    decoded_by_key[
-                        "c2st" if decoder == "dual" else "primary"
-                    ] = c2st_predictions
-                if decoder in {"greedy", "dual"}:
+                if decoder == "greedy":
                     ctc_predictions = ctc_greedy_decode(
                         ctc_logits,
                         input_lengths,
                         blank_id=2004,
                     )
-                    decoded_by_key[
-                        "ctc" if decoder == "dual" else "primary"
-                    ] = ctc_predictions
+                    decoded_by_key["primary"] = ctc_predictions
                 elif decoder == "beam":
                     beam_predictions = []
                     logits_cpu = ctc_logits.detach().float().cpu()
@@ -502,8 +387,6 @@ def evaluate_model(model, dataloader, device, id_to_gloss, fp16=False,
                         all_hypotheses_words[key].append(pred_words)
     finally:
         model.train(was_training)
-        if c2st_transducer is not None:
-            c2st_transducer.train(c2st_was_training)
 
     def metrics_for(key):
         return {
@@ -522,11 +405,6 @@ def evaluate_model(model, dataloader, device, id_to_gloss, fp16=False,
             "num_sentences": len(all_references_ids),
         }
 
-    if decoder == "dual":
-        return {
-            "ctc": metrics_for("ctc"),
-            "c2st": metrics_for("c2st"),
-        }
     return metrics_for("primary")
 
 
@@ -621,8 +499,8 @@ def main():
         default=None,
         help='Override residual adapter bottleneck channels',
     )
-    parser.add_argument('--decoder', choices=('greedy', 'beam', 'c2st'), default='greedy',
-                        help='Decoding strategy: CTC greedy/beam or full C2ST')
+    parser.add_argument('--decoder', choices=('greedy', 'beam'), default='greedy',
+                        help='CTC decoding strategy: greedy or beam')
     parser.add_argument('--beam_width', type=int, default=10,
                         help='Prefix beam width when --decoder beam (default: 10)')
     parser.add_argument('--beam_token_top_k', type=int, default=25,
@@ -653,22 +531,7 @@ def main():
         default=1.0,
         help='Inference-time body/face residual multiplier (default: 1.0)',
     )
-    parser.add_argument(
-        '--c2st_checkpoint',
-        type=str,
-        default=None,
-        help=(
-            'Full C2ST sidecar checkpoint; default uses the embedded epoch '
-            'state or the matching best sidecar in work_dir'
-        ),
-    )
-    parser.add_argument(
-        '--c2st_max_output_length',
-        type=int,
-        default=None,
-        help='Optional maximum emitted glosses for --decoder c2st',
-    )
-    
+
     args = parser.parse_args()
     if args.beam_width <= 0:
         raise ValueError('--beam_width must be positive')
@@ -686,11 +549,6 @@ def main():
         raise ValueError('--ctc_blank_bias must be finite')
     if not np.isfinite(args.residual_scale) or args.residual_scale < 0:
         raise ValueError('--residual_scale must be finite and non-negative')
-    if (
-        args.c2st_max_output_length is not None
-        and args.c2st_max_output_length <= 0
-    ):
-        raise ValueError('--c2st_max_output_length must be positive')
     if (args.temporal_adapter_dropout is not None
             and not 0 <= args.temporal_adapter_dropout < 1):
         raise ValueError('--temporal_adapter_dropout must be in [0, 1)')
@@ -723,12 +581,6 @@ def main():
         raise ValueError(
             '--ensemble_weight requires --ensemble_checkpoint'
         )
-    if args.decoder == 'c2st' and args.ensemble_checkpoint:
-        raise ValueError(
-            '--decoder c2st cannot be combined with frame-logit ensembles'
-        )
-    if args.decoder == 'c2st' and args.random_init:
-        raise ValueError('--decoder c2st requires trained paired checkpoints')
     
     # 1. 载入 Gloss 词表用于将 IDs 还原为文本列表（以便计算 BLEU-4 与 ROUGE-L）
     if not os.path.exists(args.gloss_vocab_path):
@@ -768,16 +620,7 @@ def main():
             'lm_weight': args.lm_weight,
             'word_bonus': args.word_bonus,
         }
-    elif args.decoder == 'c2st':
-        decoder_options = {
-            'beam_width': args.beam_width,
-            'token_top_k': args.beam_token_top_k,
-        }
-        if args.c2st_max_output_length is not None:
-            decoder_options['max_output_length'] = (
-                args.c2st_max_output_length
-            )
-    
+
     # 2. 实例化评估集
     metadata_path = Path(args.work_dir) / 'run_metadata.json'
     run_metadata = None
@@ -819,7 +662,6 @@ def main():
         for path in args.ensemble_checkpoint
     ]
     checkpoint_states = []
-    checkpoint_payloads = []
     best_path = (
         ensemble_paths[0]
         if ensemble_paths
@@ -837,7 +679,6 @@ def main():
                     "--random_init to evaluate random weights."
                 )
             payload = torch.load(checkpoint_path, map_location='cpu')
-            checkpoint_payloads.append(payload)
             state = payload
             if isinstance(payload, dict) and 'model_state_dict' in payload:
                 state = payload['model_state_dict']
@@ -856,11 +697,6 @@ def main():
         requested_dropout=args.temporal_adapter_dropout,
         requested_bottleneck=args.temporal_adapter_bottleneck,
     )
-    mphf_lite_config = resolve_mphf_lite_config(
-        checkpoint_state=checkpoint_state,
-        run_metadata=run_metadata,
-    )
-
     if skeleton_config['layout'] == 'holistic77':
         encoder = FourPartMultiStreamSTGCN(
             num_class=10,
@@ -884,9 +720,6 @@ def main():
         temporal_adapter_type=adapter_config['type'],
         temporal_adapter_bottleneck_channels=adapter_config['bottleneck_channels'],
         temporal_adapter_dropout=adapter_config['dropout'],
-        mphf_lite_enabled=mphf_lite_config['enabled'],
-        mphf_lite_bottleneck_dim=mphf_lite_config['bottleneck_dim'],
-        mphf_lite_part_dropout=mphf_lite_config['part_dropout'],
     )
     print(
         f"Skeleton layout: {skeleton_config['layout']} "
@@ -897,12 +730,6 @@ def main():
         f"(bottleneck={adapter_config['bottleneck_channels']}, "
         f"dropout={adapter_config['dropout']:g})"
     )
-    if mphf_lite_config['enabled']:
-        print(
-            "MPHF-Lite: enabled "
-            f"(bottleneck={mphf_lite_config['bottleneck_dim']}, "
-            f"part_dropout={mphf_lite_config['part_dropout']:g})"
-        )
     
     # 加载权重
     if args.random_init:
@@ -949,61 +776,13 @@ def main():
     print(f"使用设备: {device}")
     model.to(device)
     model.eval()
-    c2st_transducer = None
-    if args.decoder == 'c2st':
-        c2st_state = None
-        c2st_source = None
-        if args.c2st_checkpoint:
-            c2st_source = Path(args.c2st_checkpoint)
-            if not c2st_source.is_absolute():
-                c2st_source = Path(args.work_dir) / c2st_source
-            if not c2st_source.is_file():
-                raise FileNotFoundError(
-                    f"C2ST checkpoint not found: {c2st_source}"
-                )
-            c2st_payload = torch.load(c2st_source, map_location='cpu')
-            c2st_state = extract_c2st_state_dict(c2st_payload)
-        elif checkpoint_payloads:
-            try:
-                c2st_state = extract_c2st_state_dict(
-                    checkpoint_payloads[0]
-                )
-                c2st_source = best_path
-            except ValueError:
-                paired_name = (
-                    'best_c2st_by_dev_wer.pt'
-                    if best_path.name == 'best_model_by_dev_wer.pt'
-                    else 'best_c2st_decoder.pt'
-                )
-                paired_path = Path(args.work_dir) / paired_name
-                if paired_path.is_file():
-                    c2st_source = paired_path
-                    c2st_state = extract_c2st_state_dict(
-                        torch.load(paired_path, map_location='cpu')
-                    )
-        if c2st_state is None:
-            raise FileNotFoundError(
-                "No C2ST sidecar matched the selected model checkpoint; "
-                "provide --c2st_checkpoint explicitly"
-            )
-        c2st_transducer = build_c2st_transducer(
-            run_metadata=run_metadata,
-            state_dict=c2st_state,
-            device=device,
-        )
-        print(f"Loaded full C2ST sidecar: {c2st_source}")
     print(
         f"Decoder: {args.decoder}"
         + (
             f" (beam_width={args.beam_width}, token_top_k={args.beam_token_top_k}, "
             f"lm_weight={args.lm_weight}, word_bonus={args.word_bonus})"
             if args.decoder == 'beam'
-            else (
-                f" (beam_width={args.beam_width}, "
-                f"token_top_k={args.beam_token_top_k})"
-                if args.decoder == 'c2st'
-                else ""
-            )
+            else ""
         )
         + f"; ctc_temperature={args.ctc_temperature:g}"
         + f"; ctc_blank_bias={args.ctc_blank_bias:g}"
@@ -1032,29 +811,16 @@ def main():
             with torch.amp.autocast(device_type="cuda", enabled=args.fp16):
                 outputs = model(joints=joints, bones=bones, motion=motion)
                 ctc_logits = outputs["ctc_logits"]
-                if args.decoder in {"greedy", "beam"}:
-                    ctc_logits = calibrate_ctc_logits(
-                        ctc_logits,
-                        blank_id=2004,
-                        temperature=args.ctc_temperature,
-                        blank_bias=args.ctc_blank_bias,
-                    )
+                ctc_logits = calibrate_ctc_logits(
+                    ctc_logits,
+                    blank_id=2004,
+                    temperature=args.ctc_temperature,
+                    blank_bias=args.ctc_blank_bias,
+                )
             
             # 解码
             # blank_id 为词表大小 2004
-            if args.decoder == 'c2st':
-                student_lengths = (input_lengths - 1) // 4 + 1
-                with torch.amp.autocast(
-                    device_type="cuda",
-                    enabled=args.fp16,
-                ):
-                    decoded_preds = c2st_transducer.decode(
-                        local_features=outputs["encoder_feat"],
-                        global_features=outputs["adapted_feat"],
-                        visual_lengths=student_lengths,
-                        **decoder_options,
-                    )
-            elif args.decoder == 'greedy':
+            if args.decoder == 'greedy':
                 decoded_preds = ctc_greedy_decode(
                     ctc_logits,
                     input_lengths,

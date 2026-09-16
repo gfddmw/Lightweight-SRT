@@ -7,7 +7,7 @@ from typing import Iterable, Mapping, Sequence
 
 import torch
 
-from src.common.checkpoint_soup_search import generate_simplex_grid
+from src.common.ensemble_weight_search import generate_simplex_grid
 from src.student_model.evaluation import cslt_metrics
 from src.student_model.evaluation.ctc_decoder import ctc_prefix_beam_decode
 

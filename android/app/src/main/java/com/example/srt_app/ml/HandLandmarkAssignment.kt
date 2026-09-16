@@ -3,6 +3,7 @@ package com.example.srt_app.ml
 internal data class LabeledHandLandmarks(
     val label: String,
     val points: List<NormalizedPoint>,
+    val handednessScore: Float = 0.0f,
 )
 
 internal data class AssignedSignerHands(

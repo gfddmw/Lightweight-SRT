@@ -2,13 +2,15 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make the current Android CSL-Daily pipeline feature-compatible with its desktop reference, backlog-free in real time, fully measurable, and eligible for release only after a complete paired Test run.
+**Goal:** Make the current Android CSL-Daily pipeline feature-compatible with its desktop reference and make the production CameraX path backlog-free and fully measurable; prerecorded video remains the deterministic quality oracle, while release performance is decided only by the real camera path plus a complete paired Test run.
 
-**Architecture:** Separate deterministic quality evaluation from real-time replay, then use a layer-by-layer oracle ladder to attribute WER loss before changing the model. Keep a one-slot latest-frame boundary around expensive work, replace the prerecorded evaluator's scalar Kotlin YUV conversion, and select the hand front end through a measured A/B between the corrected current Tasks pipeline and an integrated Holistic pipeline. Endpoint behavior is evaluated on continuous streams with explicit boundary labels rather than inferred from sentence clips.
+**Architecture:** Separate deterministic whole-clip quality evaluation, wall-clock replay diagnostics, and authoritative live-camera performance. Use the layer-by-layer oracle ladder to attribute WER loss before changing the model, then reuse the selected front end and capacity-one frame handoff in both replay and CameraX without treating MediaCodec throughput as a release proxy. Keep prerecorded MediaCodec YUV on the deterministic Bitmap reference path; for production CameraX, prefer a validated packed-RGBA plane delivered directly as a MediaPipe ByteBuffer image, with fixed-version JNI/libyuv as the fallback when the device layout is not directly consumable. Endpoint behavior is evaluated on real continuous camera streams with explicit boundary labels, supplemented by deterministic concatenated replay streams.
 
 **Tech Stack:** Kotlin/JUnit, Android CameraX, MediaCodec, MediaPipe Tasks/Framework, JNI/libyuv, PyTorch Lite, Python/NumPy/pytest, ADB instrumentation, AndroidX Benchmark/Perfetto.
 
 ---
+
+> **2026-09-10 scope revision:** G5 performance closure moved from prerecorded-video RTF to the production CameraX path. Whole-clip video remains mandatory for deterministic G1-G4/G7 evidence, and wall-clock replay remains useful for scheduler regression, but neither can substitute for live-camera frame-age, lifecycle, thermal, and endurance measurements.
 
 ## Evidence and decisions already established
 
@@ -22,6 +24,10 @@
 - The deployed decoder constants already match the recorded calibration (`temperature=1.9`, `blank_bias=-0.16`, `beam_width=10`, `token_top_k=12`). Decoder parity still needs a same-logits conformance test; changing decoder parameters is not part of P0 optimization.
 - CameraX already uses `STRATEGY_KEEP_ONLY_LATEST`, but MediaPipe live-stream Tasks also silently ignore submissions while busy. The app does not currently reconcile submitted timestamps with callbacks or report these drops as a first-class metric.
 - The current prerecorded decoder already uses MediaCodec. Its hot path copies all three YUV planes to byte arrays, executes a scalar per-pixel Kotlin conversion, allocates an `IntArray`, then allocates a Bitmap for every sampled frame. The remaining decode bottleneck is mainly materialization/conversion, not merely codec selection.
+- The traced 10-sample Holistic baseline completed 10/10 with mean/P95 RTF 2.623/2.834. Mean `video_decode` was 4.787 s, but codec wait was only 0.173 s; scalar YUV conversion was 4.027 s, or 84.1% of the reported decode stage and about 56.2 ms per accepted frame. `video_decode_ms` therefore must not be interpreted as MediaCodec cost.
+- The production application receives CameraX `ImageProxy` frames and performs no MediaCodec decode. Its current `ImageProxy.toBitmap()` path still pays conversion/allocation cost, so conversion evidence transfers to the camera path but codec-wait evidence does not. Final performance closure must use capture timestamps and lifecycle counters from the actual CameraX analyzer.
+- A 2026-09-10 one-sample device canary proved that the Holistic canary's MediaPipe Tasks 1.0.0 rejects MediaCodec `YUV_420_888` passed through `MediaImageBuilder` with `Android media image must use RGBA_8888 config.` This closes the direct-YUV branch for the frozen Holistic dependency. It does not reject direct CameraX input because production `ImageAnalysis` is already configured for `OUTPUT_IMAGE_FORMAT_RGBA_8888`; that path must validate plane count, pixel stride, row stride, and buffer extent before bypassing `toBitmap()`.
+- A subsequent 15-second production CameraX canary on the reference device produced 12 durable samples, all through `rgba_byte_buffer`, with host materialization reported as 0 ms and no Bitmap fallback. At the selected 15 FPS cadence, Hand/Holistic callback service time was mean/P95 92.4/115.5 ms, giving load factor 1.386/1.732; capture-to-submit age was 91.3/99.5 ms and derived capture-to-completion age was 183.8/210.8 ms. Direct RGBA therefore closes the materialization hotspot, but 15 FPS CPU still fails G5 and must proceed to cadence/delegate A/B.
 
 ## Research basis to adopt
 
@@ -40,6 +46,8 @@
    - https://github.com/FangyunWei/SLRT
 6. Sparse visual extraction followed by learned temporal reconstruction is supported by TSRNet, but it requires training. It is a post-P0 option, not a substitute for fixing the current front end.
    - https://arxiv.org/abs/2207.00928
+7. Do not infer Tasks acceptance from the formats declared by `MPImage`. The frozen Tasks packet creator accepts Android media images only as RGBA. Keep the failed MediaCodec-YUV result as compatibility evidence, test the already-configured CameraX packed-RGBA plane directly, and retain the scalar path as a golden reference plus libyuv as the bounded-error fallback.
+   - https://developers.google.com/edge/api/mediapipe/java/com/google/mediapipe/framework/image/MPImage
 
 ## Release gates
 
@@ -50,7 +58,7 @@
 | G2 model parity | Same model-ready feature tensor produces identical token IDs; logit top-1 agreement >=99.9% and max absolute logit error <=1e-3 |
 | G3 front-end quality | On the same complete Test set, Android whole-clip WER is no more than 3.0 absolute points above the canonical desktop feature WER |
 | G4 hand continuity | Relative to canonical desktop valid-hand frames: per-part validity F1 >=0.95, left/right swap rate <0.5%, and internal dropout-run P95 <=2 canonical 30 FPS frames |
-| G5 real time | Release-like build mean RTF <=1.0, P95 <=1.2; stage queue depth <=1; retained-frame age P95 <=100 ms; latency has no positive slope over a 30-minute run |
+| G5 real camera | On the reference device and locked camera cadence, `camera_load_factor = accepted-frame service time / selected frame period` has mean <=1.0 and P95 <=1.2; capture-to-landmarker-complete frame age P95 <=100 ms; every asynchronous stage has queue depth <=1; a 30-minute CameraX run has no positive frame-age or result-latency slope, process restart, or unreconciled frame lifecycle. Prerecorded-video RTF is diagnostic only and cannot pass G5. |
 | G6 endpoint | Missed boundary <=2%, false split <=2%, early cut <=1%, late cut over 500 ms <=5%, final-result latency P95 <=1.2 s |
 | G7 complete evaluation | Current immutable APK/config completes 1176/1176 Test samples; failures are zero or explicitly included in the release metric; output has `complete=true` |
 
@@ -77,9 +85,15 @@ def test_run_id_changes_when_any_artifact_or_policy_changes():
     assert run_id(base) != run_id({**base, "hand_task_sha256": "different"})
 ```
 
-- [ ] **Step 2: Add two explicit evaluation semantics**
+- [ ] **Step 2: Add three explicit evaluation semantics**
 
-Use `quality_whole_clip` for deterministic every-selected-frame processing with no queue drops, and `realtime_replay` for wall-clock-paced input with a single replaceable pending frame. Reject the ambiguous old combination of `mode=video` and a bare `sequence_mode` when generating new P0 evidence.
+Use three explicit semantics:
+
+1. `quality_whole_clip`: deterministic every-selected-frame processing with no queue drops; authoritative for G1-G4 and G7.
+2. `realtime_replay`: wall-clock-paced prerecorded input with a single replaceable pending frame; deterministic scheduler regression only.
+3. `camera_live`: frames and timestamps originate from the production CameraX analyzer; authoritative for G5 and real-capture G6.
+
+Reject the ambiguous old combination of `mode=video` and a bare `sequence_mode` when generating new P0 evidence. A `realtime_replay` result must be labelled non-authoritative for G5.
 
 - [ ] **Step 3: Persist lifecycle counters**
 
@@ -162,42 +176,60 @@ The integrated candidate must be tested with empty-face frames, no-hand frames, 
 
 If a candidate passes G3 with the current checkpoint, freeze it. If no candidate passes G3, do not hide the mismatch with interpolation: either ship the legacy Holistic graph with the current checkpoint or canonically re-extract training features and fine-tune a checkpoint on the chosen portable Holistic task. The latter remains the final model-replacement step, but is required before release if the front-end gap cannot otherwise meet 3 points.
 
-### Task 4: Remove decode/conversion and scheduling bottlenecks
+### Task 4: Remove camera materialization and scheduling bottlenecks
 
 **Files:**
-- Create: `android/app/src/androidTest/java/com/example/srt_app/evaluation/FramePixelConverter.kt`
-- Create: `android/app/src/androidTest/java/com/example/srt_app/evaluation/LibYuvFramePixelConverter.kt`
-- Create: `android/app/src/androidTest/cpp/frame_pixel_converter.cpp`
-- Create: `android/app/src/androidTest/cpp/CMakeLists.txt`
-- Create: `android/app/src/androidTest/java/com/example/srt_app/evaluation/LatestFrameSlot.kt`
+- Create: `android/app/src/main/java/com/example/srt_app/evaluation/FramePixelConverter.kt`
+- Create: `android/app/src/main/java/com/example/srt_app/evaluation/LibYuvFramePixelConverter.kt`
+- Create: `android/app/src/main/cpp/frame_pixel_converter.cpp`
+- Create: `android/app/src/main/cpp/CMakeLists.txt`
+- Create: `android/app/src/androidTest/java/com/example/srt_app/evaluation/FramePixelConverterGoldenTest.kt`
+- Create: `android/app/src/main/java/com/example/srt_app/evaluation/LatestFrameSlot.kt`
 - Create: `android/app/src/test/java/com/example/srt_app/evaluation/LatestFrameSlotTest.kt`
+- Create: `android/app/src/main/java/com/example/srt_app/ml/CameraPipelineTelemetry.kt`
+- Create: `android/app/src/test/java/com/example/srt_app/ml/CameraPipelineTelemetryTest.kt`
+- Create: `android/app/src/androidTestHolisticCanary/java/com/example/srt_app/evaluation/CameraYuvInputCanaryTest.kt`
+- Modify: `android/app/src/androidTest/java/com/example/srt_app/evaluation/CslDailyFrameLandmarker.kt`
+- Modify: `android/app/src/androidTestHolisticCanary/java/com/example/srt_app/evaluation/VariantFrameLandmarkerFactory.kt`
 - Modify: `android/app/src/androidTest/java/com/example/srt_app/evaluation/SequentialMediaCodecVideoDecoder.kt`
 - Modify: `android/app/src/androidTest/java/com/example/srt_app/evaluation/CslDailyVideoPipeline.kt`
+- Modify: `android/app/src/main/java/com/example/srt_app/ml/HolisticLandmarkerHelper.kt`
+- Modify: `android/app/src/main/java/com/example/srt_app/MainActivity.kt`
 - Modify: `android/app/build.gradle.kts`
 
 - [ ] **Step 1: Add substage traces before optimizing**
 
-Measure codec wait, plane copy, YUV conversion, resize, Bitmap allocation/reuse, MediaPipe queue wait, and callback. Use Android trace sections around chunks larger than 0.1 ms and benchmark a release-like/profileable variant, not a debug build.
+In prerecorded diagnostics, measure codec wait separately from plane copy, YUV conversion, resize, and Bitmap allocation/reuse. In the production CameraX path, timestamp image acquisition, analyzer admission, pending-slot insertion/replacement, MPImage wrapping or fallback conversion, MediaPipe submission/completion, model submission/completion, final result, and UI delivery. Use Android trace sections around chunks larger than 0.1 ms and benchmark a release-like/profileable variant, not a debug build. Never add MediaCodec wait to a camera latency metric.
 
-- [ ] **Step 2: Add a converter golden test**
+- [x] **Step 2: Resolve frozen MediaPipe input-format compatibility**
 
-Compare current scalar output and libyuv output on planar and interleaved YUV fixtures with padded row strides. Require identical dimensions, no out-of-bounds reads, and bounded channel error (`max <= 3`, `mean <= 0.5`).
+The one-sample MediaCodec `YUV_420_888`/`MediaImageBuilder` canary failed at the frozen Tasks packet creator before landmark inference, so prerecorded quality evaluation remains on the Bitmap reference path. Production CameraX already requests RGBA output and may bypass `toBitmap()` only when the frame is one tightly packed plane with `pixelStride=4`, `rowStride=width*4`, and sufficient buffer extent. Otherwise it falls back safely. If fallback materialization misses its budget, compare the current scalar output and fixed-version libyuv on planar and interleaved YUV fixtures with padded row strides; require identical dimensions, no out-of-bounds reads, and bounded channel error (`max <= 3`, `mean <= 0.5`).
 
-- [ ] **Step 3: Fuse native conversion and downscale**
+- [x] **Step 3: Remove steady-state camera Bitmap materialization**
 
-Use libyuv's NEON-optimized I420/NV12/NV21 conversion and scale to the frozen canonical max dimension before creating the Bitmap. Reuse direct buffers and Bitmap storage; never allocate three plane byte arrays, an `IntArray`, and a new Bitmap per frame in the steady state.
+For a compatible CameraX RGBA frame, wrap a duplicate of its packed plane as a MediaPipe RGBA ByteBuffer image; Tasks synchronously creates its input packet during `detectAsync`, after which the `ImageProxy` can be closed without waiting for a callback that may be suppressed by live-stream busy dropping. For incompatible layouts, use the measured Bitmap fallback initially and move to libyuv's NEON-optimized I420/NV12/NV21 conversion if it misses budget. Reuse direct buffers and Bitmap storage; never allocate three plane byte arrays, an `IntArray`, and a new Bitmap per frame in the steady state. Oracle-only RGB hashing may materialize a separate frame, but its time is excluded from G5 and it is never enabled in `camera_live`.
 
-- [ ] **Step 4: Add a capacity-one decoder-to-landmarker handoff**
+- [ ] **Step 4: Add a capacity-one CameraX-to-landmarker handoff**
 
-The decoder may replace the pending frame but may not enqueue a second one. Closing/recycling the replaced frame is mandatory. Final/end-of-stream markers are non-droppable and follow the newest retained frame.
+The CameraX analyzer and deterministic replay producer use the same capacity-one slot. A producer may replace the pending frame but may not enqueue a second one; closing the replaced `ImageProxy`, `Image`, `MPImage`, or Bitmap is mandatory. Camera shutdown/finalization markers are non-droppable and follow the newest retained frame. Record every admission, replacement, submission, callback, and close so ownership is mechanically reconciled.
 
 - [ ] **Step 5: A/B landmarker cadence and delegate**
 
-Test accepted cadence `{10, 12, 15}` FPS and CPU/GPU on the canonical front end. For GPU, create, call, and close the task on one dedicated `HandlerThread`; provide CPU fallback. Promote the lowest-cost candidate that passes both G3/G4 and G5.
+Test accepted cadence `{10, 12, 15}` FPS and CPU/GPU on the canonical front end using the actual CameraX path. For GPU, create, call, rebuild, and close the task on one dedicated owning thread; provide CPU fallback. Use `realtime_replay` only to reproduce scheduler regressions. Promote the lowest-cost candidate that preserves fixed-sample G3/G4 and passes camera-live G5.
+
+The CameraX canary now accepts only the planned `{10, 12, 15}` active-FPS launch values, supports a recorded `force_active` mode for locked-cadence measurement, and persists run configuration in its private JSONL trace. CPU/GPU selection is accepted through the validated `camera_delegate` launch extra. CameraX analysis plus MediaPipe task creation, rebuild, `detectAsync`, and close all run through the same dedicated `srt-landmarker` owner thread; trace sessions record the selected delegate and durable initialization/submission/callback errors. Local tests and both Android-test flavor compilations pass. The first GPU device canary remains pending because `adb devices` returned no connected reference device after the new APK was built.
+
+The corrected CPU A/B produced distinct, contract-validated sessions. All candidates used `rgba_byte_buffer` with materialization P95 <=0.35 ms. At 10/12/15 FPS, load factor mean/P95 was respectively `0.953/1.346`, `0.915/1.388`, and `1.301/2.571`; capture-to-completion P95 was `220.8`, `201.2`, and `255.2` ms. No CPU cadence passes G5, including 10 FPS, so the dedicated-thread GPU canary is required rather than optional.
+
+The first contract-valid GPU 10 FPS camera run (`session_id=c7a73fec-bcc4-4f8c-a089-a289d95e8b7f`) produced 39 paired telemetry samples, all through `rgba_byte_buffer`, with no device error event. Materialization mean/P95 was `0/0 ms`; landmarker mean/P95 improved to `65.9/80.2 ms`, and load factor mean/P95 improved to `0.659/0.802`, so GPU 10 FPS is throughput-stable. It does not pass G5 because capture-to-submit P95 remained `103.0 ms` and capture-to-completion P95 remained `177.1 ms`. The first sample was a `1047 ms` cold-start outlier, but excluding it still leaves steady-state capture-to-completion P95 at about `175.3 ms`; the frame-age failure is therefore not explained by warm-up alone. Complete the GPU 12/15 FPS comparison, then attribute CameraX delivery age separately from analyzer wait before selecting or revising the candidate.
+
+Correction from the real CameraX integration audit: the CPU/GPU measurements above used the production three-Task helper against the canary Tasks dependency, not the integrated `HolisticLandmarker` selected by the 100-sample quality gate. The camera helper now has flavor-specific backends, and a device instrumentation test plus a 30-second CameraX smoke confirmed that `front_end=holistic_canary` loads and produces callbacks on GPU. With GPU 12 FPS and the quality-frozen hand confidence `0.3`, CameraX YUV plus the measured Bitmap fallback reduced delivery-age P95 from `101.7` to `86.9 ms` versus RGBA, but capture-to-completion P95 remained `195.9 ms`; neither input path passes G5.
+
+A capacity-one integrated-Holistic handoff and ownership trace are now implemented. Every admitted CameraX frame records admission, replacement, task submission, callback, and proxy close; the summarizer rejects depth above one, duplicate/unowned closes, callbacks without submissions, or more than one pending/in-flight resource. The first 20-second device smoke reconciled `172` admissions, `171` submissions, `170` callbacks, and `171` closes with exactly one live pending frame and one live callback at snapshot time, and maximum slot depth `1`, with no crash. This is not yet a performance pass: because the cadence gate currently runs before the slot, the retained frame waited behind the in-flight task (`analyzer_to_submit` P95 `126.95 ms`) and capture-to-completion P95 regressed to `360.3 ms`. Keep Step 4 open; the next implementation must admit source frames to the slot before cadence selection so replacements retain the freshest frame, then repeat the short G5 smoke before any 5/30-minute run.
 
 - [ ] **Step 6: Verify performance budgets**
 
-On the reference device require YUV materialization P95 below 15 ms at 480p, Hand/Holistic processing P95 below the chosen frame period, and no positive queue-age slope. Then verify the end-to-end G5 RTF rather than declaring success from isolated microbenchmarks.
+On the reference device require camera MPImage wrapping or fallback YUV materialization P95 below 15 ms at 480p, Hand/Holistic processing P95 below the chosen accepted-frame period, `camera_load_factor` mean/P95 within 1.0/1.2, retained-frame age P95 <=100 ms, queue depth <=1, and no positive frame-age or result-latency slope during a 30-minute CameraX run. Prerecorded decode time and prerecorded RTF remain diagnostic columns and cannot close G5.
 
 ### Task 5: Replace the endpoint heuristic with a measured causal state machine
 
@@ -213,7 +245,7 @@ On the reference device require YUV materialization P95 below 15 ms at 480p, Han
 
 - [ ] **Step 1: Build a boundary-labelled benchmark**
 
-Create at least 100 deterministic streams by concatenating 2-5 CSL-Daily clips with gaps of 0/200/400/700/1000 ms and nuisance no-hand lead/trail frames. Add at least 50 manually timestamped real-camera utterances covering slow signing, held final poses, brief occlusion, hands crossing, and one-handed signs.
+Create at least 100 deterministic streams by concatenating 2-5 CSL-Daily clips with gaps of 0/200/400/700/1000 ms and nuisance no-hand lead/trail frames. Add at least 50 manually timestamped `camera_live` utterances covering slow signing, held final poses, brief occlusion, hands crossing, and one-handed signs. Deterministic streams test repeatability; the real-camera set is authoritative for release behavior.
 
 - [ ] **Step 2: Implement explicit endpoint metrics**
 
@@ -229,7 +261,7 @@ Start with a 3-of-5 raw-hand observation vote plus shoulder-normalized wrist/han
 
 - [ ] **Step 5: Tune only on Dev/capture-dev**
 
-Choose motion, grace, and stability thresholds on Dev plus a held-out subset of captures. Lock them before running Test. Pass G6 before claiming that real-time segmentation is closed.
+Choose motion, grace, and stability thresholds on Dev plus a held-out `camera_live` capture-dev subset. Lock them before running the held-out real-camera set. Both deterministic-stream regression and real-camera G6 must pass before claiming that segmentation is closed.
 
 ### Task 6: Run staged release-like validation
 
@@ -242,11 +274,11 @@ Choose motion, grace, and stability thresholds on Dev plus a held-out subset of 
 
 - [ ] **Step 1: Validate in increasing scope**
 
-Run 10-sample smoke, fixed 100-sample canary, full Dev for threshold selection, then immutable full Test. A failed gate returns to its owning task; do not compensate with a later decoder or checkpoint change.
+Run two staged tracks without mixing their conclusions. Quality uses a 10-sample smoke, fixed 100-sample canary, full Dev for threshold selection, then immutable 1176-sample Test. Camera performance uses a one-minute functional smoke, cadence/delegate A/B, a five-minute thermal canary, then the 30-minute `camera_live` endurance run. A failed gate returns to its owning task; do not compensate with a later decoder or checkpoint change.
 
 - [ ] **Step 2: Use a release-like benchmark build**
 
-Enable `profileable`, release optimization, known compilation mode, warm-up, and AndroidX Macrobenchmark/Perfetto traces. Record device model, SoC, OS, battery, thermal state, and charging state.
+Enable `profileable`, release optimization, known compilation mode, warm-up, and AndroidX Macrobenchmark/Perfetto traces around the production CameraX activity and analyzer. Record camera selector, requested and actual resolution/FPS, device model, SoC, OS, battery, thermal state, and charging state. A prerecorded decoder benchmark may accompany the report but is not the G5 measurement.
 
 - [ ] **Step 3: Run endurance and queue checks**
 
@@ -254,7 +286,7 @@ Run the camera path for 30 minutes. Fit a robust slope to retained-frame age and
 
 - [ ] **Step 4: Produce new immutable outputs**
 
-Never resume into or overwrite `android_video_endpoint_optimized_full_test.json`. Name outputs by run ID, and include paired sentence-level CSV, oracle ladder, endpoint report, trace index, and environment manifest.
+Never resume into or overwrite `android_video_endpoint_optimized_full_test.json`. Name outputs by run ID, and include paired sentence-level CSV, oracle ladder, real-camera lifecycle/age series, endpoint report, trace index, and environment manifest. The quality and camera reports must point to the same APK/model/vocab/task hashes even though their input manifests differ.
 
 - [ ] **Step 5: Apply the release decision**
 
@@ -264,14 +296,15 @@ Release is allowed only when G0-G7 pass on the same artifact set. FP16/INT8, pru
 
 1. Tasks 1-2: establish attribution. Stop if decoder/model parity fails.
 2. Task 3: fix identity and select the canonical front end. Stop if no candidate can meet the paired feature/WER gate; make the explicit legacy-graph-versus-retraining decision.
-3. Task 4: optimize only the selected front end. Stop promoting FPS/delegate candidates that fail quality.
-4. Task 5: close segmentation using continuous-stream labels.
-5. Task 6: run 10 -> 100 -> Dev -> full Test -> 30-minute endurance.
+3. Task 4: optimize the selected front end on CameraX; use prerecorded replay only for deterministic diagnostics. Stop promoting FPS/delegate candidates that fail quality or camera lifecycle reconciliation.
+4. Task 5: close segmentation using deterministic streams plus authoritative real-camera labels.
+5. Task 6: run quality `10 -> 100 -> Dev -> 1176 Test` and camera `1 minute -> cadence/delegate A/B -> 5 minutes -> 30 minutes` as separate tracks on the same artifact set.
 
 ## Self-review
 
-- Spec coverage: RTF, video decode, Hand Landmarker, feature quality, two-hand coverage, current-code full Test, and streaming endpoints each have an owning task and measurable gate.
+- Spec coverage: prerecorded RTF/decode diagnostics, real CameraX frame age and load, Hand/Holistic cost, feature quality, two-hand coverage, current-code full Test, and streaming endpoints each have an owning task and measurable gate.
 - Existing work preserved: current frame gate, causal repairer, inference scheduler, MediaCodec decoder, resume support, and feature dumping are treated as foundations rather than rewritten blindly.
 - Main risk surfaced: the current desktop and Android front ends are not equivalent; a 2-3 point WER gap may be impossible without either deploying the legacy Holistic graph or re-extracting/fine-tuning on one canonical cross-platform front end.
 - No model quantization or checkpoint replacement is mixed into P0 attribution.
 - All new evidence uses immutable run IDs and does not overwrite the existing 280-sample checkpoint.
+- `video_decode_ms` and prerecorded RTF are never used to pass G5; only the release-like production CameraX path can close the performance gate.

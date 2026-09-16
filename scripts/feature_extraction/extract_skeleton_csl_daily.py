@@ -21,14 +21,18 @@ import sys as _sys
 
 # 保存原始 stderr fd 的副本 (指向控制台)
 _orig_stderr_fd = _os.dup(_sys.stderr.fileno())
+_under_pytest = "pytest" in _sys.modules
 
 # fd=2 → /dev/null，C++ 警告彻底消失
-_null_fd = _os.open(_os.devnull, _os.O_WRONLY)
-_os.dup2(_null_fd, _sys.stderr.fileno())
-_os.close(_null_fd)
+if not _under_pytest:
+    _null_fd = _os.open(_os.devnull, _os.O_WRONLY)
+    _os.dup2(_null_fd, _sys.stderr.fileno())
+    _os.close(_null_fd)
 
 # 用原始 fd 创建 Python 文件对象，供 logging 使用
-_py_stderr = open(_orig_stderr_fd, 'w', encoding='utf-8', closefd=False)
+_py_stderr = _sys.stderr if _under_pytest else open(
+    _orig_stderr_fd, 'w', encoding='utf-8', closefd=False
+)
 
 # 注册异常钩子，确保 Python 报错能输出到原始 stderr，而不是被 /dev/null 吞掉
 def _custom_excepthook(exctype, value, tb):
@@ -48,7 +52,8 @@ import warnings
 warnings.filterwarnings("ignore")
 
 # ══════ import 阶段：C++ 警告被 fd=2 重定向吞掉 ══════
-import os, sys, json, argparse, logging
+import os, sys, json, argparse, logging, hashlib, subprocess, struct
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -80,6 +85,137 @@ from src.common.skeleton_layouts import (
 )
 
 
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def canonical_frame_sha256(rgb_frame: np.ndarray) -> str:
+    """Hash canonical frame payload: LE width/height followed by RGB row-major bytes."""
+    frame = np.asarray(rgb_frame)
+    if frame.ndim != 3 or frame.shape[2] != 3 or frame.dtype != np.uint8:
+        raise ValueError("canonical frame must be uint8 RGB [height,width,3]")
+    height, width = frame.shape[:2]
+    payload = struct.pack("<II", width, height) + np.ascontiguousarray(frame).tobytes()
+    return hashlib.sha256(payload).hexdigest()
+
+
+def source_video_timestamps_us(video_path: Path, *, expected_frames: int | None = None) -> List[int]:
+    """Read each decoded frame's container best-effort PTS in microseconds."""
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames",
+             "-show_entries", "frame=best_effort_timestamp_time,pkt_pts_time,pkt_dts_time",
+             "-of", "json", str(Path(video_path))],
+            capture_output=True, text=True, check=False,
+        )
+    except OSError as error:
+        raise ValueError("ffprobe is required to read source presentation timestamps") from error
+    if result.returncode != 0:
+        raise ValueError(f"ffprobe failed for source video: {video_path}")
+    try:
+        frames = json.loads(result.stdout).get("frames", [])
+    except (json.JSONDecodeError, AttributeError) as error:
+        raise ValueError("ffprobe returned invalid frame timestamp JSON") from error
+    timestamps: List[int] = []
+    for index, frame in enumerate(frames):
+        value = next((frame.get(name) for name in (
+            "best_effort_timestamp_time", "pkt_pts_time", "pkt_dts_time"
+        ) if frame.get(name) not in (None, "N/A")), None)
+        if value is None:
+            raise ValueError(f"source frame {index} has no presentation timestamp")
+        try:
+            timestamp = int(Decimal(str(value)) * Decimal(1_000_000))
+        except (InvalidOperation, ValueError) as error:
+            raise ValueError(f"source frame {index} has invalid presentation timestamp") from error
+        if timestamp < 0 or (timestamps and timestamp <= timestamps[-1]):
+            raise ValueError("video source presentation timestamps must be strictly increasing")
+        timestamps.append(timestamp)
+    if expected_frames is not None and len(timestamps) != expected_frames:
+        raise ValueError(
+            f"source video has {len(timestamps)} frames but feature has {expected_frames}"
+        )
+    return timestamps
+
+
+def write_timestamp_sidecar(
+    output_path: Path, video_path: Path, timestamps_us: List[int]
+) -> Path:
+    output_path = Path(output_path)
+    payload = {
+        "schema_version": 1,
+        "source_video": str(Path(video_path).resolve()),
+        "source_video_sha256": _file_sha256(Path(video_path)),
+        "frame_count": len(timestamps_us),
+        "timestamp_unit": "us",
+        "timestamp_precision": "ffprobe best_effort/source frame PTS microseconds",
+        "timestamps_us": [int(value) for value in timestamps_us],
+    }
+    output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return output_path
+
+
+def canonical_l0_from_video(
+    video_path: Path,
+    *,
+    orientation: str = "decoded_rotation_applied",
+    crop: str = "full_frame",
+    mirror: bool = False,
+) -> tuple[List[dict], dict]:
+    """Decode source frames and derive L0 bytes/PTS without caller-supplied hashes."""
+    video = Path(video_path)
+    if not video.is_file():
+        raise ValueError(f"source video does not exist: {video}")
+    timestamps = source_video_timestamps_us(video)
+    cap = cv2.VideoCapture(str(video))
+    frames: List[dict] = []
+    try:
+        index = 0
+        while True:
+            ok, bgr = cap.read()
+            if not ok:
+                break
+            if index >= len(timestamps):
+                raise ValueError("decoded frame count exceeds ffprobe PTS count")
+            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+            if mirror:
+                rgb = cv2.flip(rgb, 1)
+            frames.append({
+                "timestamp_us": int(timestamps[index]),
+                "sha256": canonical_frame_sha256(rgb),
+            })
+            index += 1
+    finally:
+        cap.release()
+    if len(frames) != len(timestamps):
+        raise ValueError("decoded frame count does not match ffprobe PTS count")
+    if not frames:
+        raise ValueError("source video contains no decodable frames")
+    height, width = rgb.shape[:2]
+    return frames, {
+        "orientation": orientation, "crop": crop, "mirror": mirror,
+        "rgb_byte_order": "R,G,B", "dimensions": {"width": width, "height": height},
+        "row_major": True, "source_video": str(video.resolve()),
+        "source_video_sha256": _file_sha256(video),
+        "timestamp_unit": "us",
+        "timestamp_precision": "ffprobe best_effort/source frame PTS microseconds",
+    }
+
+
+def rebuild_timestamp_sidecar(
+    feature_path: Path, video_path: Path, output_path: Path | None = None
+) -> Path:
+    features = np.load(Path(feature_path), allow_pickle=False)
+    if features.ndim < 1 or features.shape[0] <= 0:
+        raise ValueError("feature file must contain at least one frame")
+    timestamps = source_video_timestamps_us(video_path, expected_frames=int(features.shape[0]))
+    destination = output_path or Path(feature_path).with_suffix(".timestamps.json")
+    return write_timestamp_sidecar(destination, video_path, timestamps)
+
+
 def _suppress_cpp_warnings():
     """在子进程中重定向 fd=2，消除 C++ 警告。"""
     import os as __os, sys as __sys
@@ -107,6 +243,7 @@ class SkeletonExtractor:
         self.interpolate_max_gap = interpolate_max_gap
         self.min_valid_frames_ratio = min_valid_frames_ratio
         self.center_on_wrist = center_on_wrist
+        self.source_timestamps_us: List[int] = []
 
     def extract(self, video_path: str) -> Optional[np.ndarray]:
         if self.method == "holistic":
@@ -116,6 +253,9 @@ class SkeletonExtractor:
 
         if joints is None or len(joints) == 0:
             return None
+        self.source_timestamps_us = source_video_timestamps_us(
+            Path(video_path), expected_frames=len(joints)
+        )
 
         j = joints[:, :, :3]
         if self.skeleton_layout == "holistic77":
@@ -338,7 +478,10 @@ class BatchSkeletonProcessor:
 
     def _done(self, vid):
         if vid in self.checkpoint["completed"]:
-            if (self.output_dir / f"{vid}.npy").exists():
+            if (
+                (self.output_dir / f"{vid}.npy").exists()
+                and (self.output_dir / f"{vid}.timestamps.json").exists()
+            ):
                 return True
             del self.checkpoint["completed"][vid]
         return False
@@ -352,6 +495,11 @@ class BatchSkeletonProcessor:
             if data is None:
                 return vid, False, None, "None"
             np.save(str(Path(odir) / f"{vid}.npy"), data)
+            write_timestamp_sidecar(
+                Path(odir) / f"{vid}.timestamps.json",
+                Path(path),
+                ext.source_timestamps_us,
+            )
             return vid, True, data.shape[0], "ok"
         except Exception as e:
             return vid, False, None, str(e)
@@ -486,6 +634,11 @@ def main():
         out = Path(args.output_path)
         out.parent.mkdir(parents=True, exist_ok=True)
         np.save(str(out), data)
+        write_timestamp_sidecar(
+            out.with_suffix(".timestamps.json"),
+            Path(args.video_path),
+            ext.source_timestamps_us,
+        )
         logger.info(f"已保存: {out}  shape={data.shape}")
         if args.inspect:
             inspect_npy(str(out))

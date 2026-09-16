@@ -12,6 +12,11 @@ def test_summary_aggregates_video_pipeline_stage_timings():
                 "latency_ms": 100,
                 "video_duration_ms": 50,
                 "video_decode_ms": 10,
+                "codec_wait_ms": 4,
+                "plane_copy_ms": 3,
+                "yuv_conversion_ms": 2,
+                "bitmap_allocation_ms": 1,
+                "resize_ms": 0,
                 "hand_landmarker_ms": 20,
                 "pose_landmarker_ms": 30,
                 "face_landmarker_ms": 40,
@@ -31,6 +36,11 @@ def test_summary_aggregates_video_pipeline_stage_timings():
                 "latency_ms": 200,
                 "video_duration_ms": 100,
                 "video_decode_ms": 30,
+                "codec_wait_ms": 8,
+                "plane_copy_ms": 7,
+                "yuv_conversion_ms": 6,
+                "bitmap_allocation_ms": 5,
+                "resize_ms": 4,
                 "hand_landmarker_ms": 40,
                 "pose_landmarker_ms": 50,
                 "face_landmarker_ms": 60,
@@ -48,6 +58,11 @@ def test_summary_aggregates_video_pipeline_stage_timings():
     )
 
     assert summary["pipeline_stage_ms"]["video_decode"]["mean"] == 20
+    assert summary["pipeline_stage_ms"]["codec_wait"]["mean"] == 6
+    assert summary["pipeline_stage_ms"]["plane_copy"]["mean"] == 5
+    assert summary["pipeline_stage_ms"]["yuv_conversion"]["mean"] == 4
+    assert summary["pipeline_stage_ms"]["bitmap_allocation"]["mean"] == 3
+    assert summary["pipeline_stage_ms"]["resize"]["mean"] == 2
     assert summary["pipeline_stage_ms"]["hand_landmarker"]["p95"] == 39
     assert summary["pipeline_stage_ms"]["endpoint_detection"]["max"] == 3
     assert summary["real_time_factor"]["mean"] == 2

@@ -142,6 +142,9 @@ def test_prepare_video_batch_records_optimized_task_schedule_and_feature_dump(tm
         pose_interval=3,
         face_interval=5,
         hand_detection_confidence=0.4,
+        hand_presence_confidence=0.3,
+        hand_tracking_confidence=0.7,
+        front_end="holistic_canary",
         dump_features=True,
     )
 
@@ -149,6 +152,9 @@ def test_prepare_video_batch_records_optimized_task_schedule_and_feature_dump(tm
     assert manifest["pose_interval"] == 3
     assert manifest["face_interval"] == 5
     assert manifest["hand_detection_confidence"] == 0.4
+    assert manifest["hand_presence_confidence"] == 0.3
+    assert manifest["hand_tracking_confidence"] == 0.7
+    assert manifest["front_end"] == "holistic_canary"
     assert manifest["dump_features"] is True
 
 

@@ -409,7 +409,7 @@ def main():
     fig.text(
         0.035,
         0.048,
-        "Current deployed graph: legacy stride-1 temporal adapter; MPHF-Lite, residual multiscale adapter and translation decoder are not included.",
+        "Current deployed graph: legacy stride-1 temporal adapter and CTC decoder.",
         color=MUTED,
         fontsize=7.8,
         va="center",

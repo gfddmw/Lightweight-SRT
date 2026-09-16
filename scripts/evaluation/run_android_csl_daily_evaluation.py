@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
+import hashlib
 from datetime import datetime
 import json
 import math
@@ -15,7 +17,7 @@ import sys
 import tempfile
 import threading
 import time
-from typing import Callable, Iterable, Sequence, TypeVar
+from typing import Callable, Iterable, Mapping, Sequence, TypeVar
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -28,8 +30,21 @@ from scripts.evaluation.android_eval_bundle import (
     prepare_batch,
     select_evaluation_samples,
 )
+from scripts.evaluation.android_run_contract import (
+    EVALUATION_SEMANTICS,
+    RUN_CONTRACT_SCHEMA_VERSION,
+    SEMANTICS_SEQUENCE_MODE,
+    file_sha256,
+    normalize_run_contract,
+    require_available_evaluation_semantics,
+    run_id,
+    validate_evaluation_semantics,
+    validate_lifecycle_record,
+    validate_run_contract,
+)
 from scripts.evaluation.csl_daily_device_metrics import summarize_device_results
 from scripts.evaluation.csl_daily_feature_alignment import summarize_feature_alignment
+from scripts.evaluation.android_oracle_ladder import validate_l0_protocol
 
 
 ANDROID_DIR = PROJECT_ROOT / "android"
@@ -43,7 +58,83 @@ KEEP_ALIVE_ACTIVITY = (
     "com.example.srt_app/.evaluation.EvaluationKeepAliveActivity"
 )
 KEEP_ALIVE_HOST_START_MARKER = "evaluation_keep_alive event=host_start_required"
+TARGET_APK = ANDROID_DIR / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
+TEST_APK = (
+    ANDROID_DIR
+    / "app"
+    / "build"
+    / "outputs"
+    / "apk"
+    / "androidTest"
+    / "debug"
+    / "app-debug-androidTest.apk"
+)
 T = TypeVar("T")
+FRONT_ENDS = frozenset({"three_tasks", "holistic_canary"})
+FRONT_END_VARIANTS = {
+    "three_tasks": "threeTasksDebug",
+    "holistic_canary": "holisticCanaryDebug",
+}
+
+
+def android_variant(front_end: str) -> str:
+    try:
+        return FRONT_END_VARIANTS[front_end]
+    except KeyError as error:
+        raise ValueError(f"unsupported Android front end: {front_end}") from error
+
+
+def validate_front_end_schedule(
+    front_end: str,
+    pose_interval: int,
+    face_interval: int,
+) -> None:
+    android_variant(front_end)
+    if front_end == "holistic_canary" and (pose_interval != 1 or face_interval != 1):
+        raise ValueError(
+            "holistic_canary produces pose and face on every sampled frame; "
+            "use --video-pose-interval 1 --video-face-interval 1"
+        )
+
+
+@dataclass(frozen=True)
+class AndroidArtifacts:
+    target_apk: Path
+    test_apk: Path
+    gradle_tasks: tuple[str, str]
+
+
+def android_artifacts(front_end: str) -> AndroidArtifacts:
+    variant = android_variant(front_end)
+    flavor = variant.removesuffix("Debug")
+    task_variant = variant[0].upper() + variant[1:]
+    return AndroidArtifacts(
+        target_apk=(
+            ANDROID_DIR
+            / "app"
+            / "build"
+            / "outputs"
+            / "apk"
+            / flavor
+            / "debug"
+            / f"app-{flavor}-debug.apk"
+        ),
+        test_apk=(
+            ANDROID_DIR
+            / "app"
+            / "build"
+            / "outputs"
+            / "apk"
+            / "androidTest"
+            / flavor
+            / "debug"
+            / f"app-{flavor}-debug-androidTest.apk"
+        ),
+        gradle_tasks=(
+            f"assemble{task_variant}",
+            f"assemble{task_variant}AndroidTest",
+        ),
+    )
 
 
 def _log(message: str) -> None:
@@ -78,6 +169,139 @@ def retry_timeouts(
     raise AssertionError("unreachable")
 
 
+def _dependency_version(build_script: str, coordinate: str) -> str:
+    match = re.search(rf"{re.escape(coordinate)}:([^\"')]+)", build_script)
+    if match is None:
+        raise ValueError(f"Android dependency version is missing for {coordinate}")
+    return match.group(1)
+
+
+def build_android_run_contract(
+    *,
+    project_root: Path,
+    apk: Path,
+    test_apk: Path | None = None,
+    evaluation_semantics: str,
+    video_target_fps: float,
+    video_pose_interval: int,
+    video_face_interval: int,
+    hand_detection_confidence: float,
+    hand_presence_confidence: float | None = None,
+    hand_tracking_confidence: float | None = None,
+    torch_threads: int | None,
+    front_end: str = "three_tasks",
+    git_commit: str | None = None,
+) -> dict[str, object]:
+    """Fingerprint the exact Android artifacts and every evaluation policy knob."""
+    root = Path(project_root)
+    assets = root / "android" / "app" / "src" / "main" / "assets"
+    build_script = (root / "android" / "app" / "build.gradle.kts").read_text(
+        encoding="utf-8"
+    )
+    if git_commit is None:
+        completed = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=root,
+            text=True,
+            capture_output=True,
+        )
+        if completed.returncode != 0 or not completed.stdout.strip():
+            raise RuntimeError("unable to resolve git commit for Android run contract")
+        git_commit = completed.stdout.strip()
+    effective_presence_confidence = (
+        hand_detection_confidence
+        if hand_presence_confidence is None
+        else hand_presence_confidence
+    )
+    effective_tracking_confidence = (
+        hand_detection_confidence
+        if hand_tracking_confidence is None
+        else hand_tracking_confidence
+    )
+    if front_end not in FRONT_ENDS:
+        raise ValueError(f"unsupported Android front end: {front_end}")
+    dependency_configuration = (
+        "threeTasksImplementation"
+        if front_end == "three_tasks"
+        else "holisticCanaryImplementation"
+    )
+    version_match = re.search(
+        rf'{dependency_configuration}["\')]*\s*\(\s*["\']com\.google\.mediapipe:tasks-vision:([^"\']+)',
+        build_script,
+    )
+    mediapipe_version = (
+        version_match.group(1)
+        if version_match is not None
+        else _dependency_version(build_script, "com.google.mediapipe:tasks-vision")
+    )
+    contract: dict[str, object] = {
+        "schema_version": RUN_CONTRACT_SCHEMA_VERSION,
+        "front_end": front_end,
+        "apk_sha256": file_sha256(apk),
+        "ptl_sha256": file_sha256(
+            assets / "csl_daily_holistic77_residual020_v1.ptl"
+        ),
+        "vocab_sha256": file_sha256(assets / "csl_daily_gloss_vocab.txt"),
+        "mediapipe_version": mediapipe_version,
+        "pytorch_lite_version": _dependency_version(
+            build_script, "org.pytorch:pytorch_android_lite"
+        ),
+        "decoder_temperature": 1.9,
+        "decoder_blank_bias": -0.16,
+        "decoder_beam_width": 10,
+        "decoder_token_top_k": 12,
+        "decoder_blank_id": 2004,
+        "decoder_token_min_id": 4,
+        "decoder_token_max_id": 2003,
+        "geometry": {
+            "coordinate_space": "mediapipe_normalized",
+            "channels": 3,
+            "points": 77,
+        },
+        "mirroring": {
+            "input_mirrored": False,
+            "handedness": "signer_anatomical",
+        },
+        "crop": {"policy": "full_decoded_frame"},
+        "video_target_fps": float(video_target_fps),
+        "scheduling": {
+            "hand_interval": 1,
+            "pose_interval": int(video_pose_interval),
+            "face_interval": int(video_face_interval),
+            "hand_detection_confidence": float(hand_detection_confidence),
+            "hand_presence_confidence": float(effective_presence_confidence),
+            "hand_tracking_confidence": float(effective_tracking_confidence),
+            "torch_threads": torch_threads,
+        },
+        "repair_mode": (
+            "whole_clip_edge_fill_linear_interpolation"
+            if evaluation_semantics == "quality_whole_clip"
+            else "endpoint_online_repair"
+        ),
+        "evaluation_semantics": evaluation_semantics,
+        "git_commit": git_commit,
+    }
+    if front_end == "three_tasks":
+        contract.update(
+            {
+                "hand_task_sha256": file_sha256(assets / "hand_landmarker.task"),
+                "pose_task_sha256": file_sha256(assets / "pose_landmarker_lite.task"),
+                "face_task_sha256": file_sha256(assets / "face_landmarker.task"),
+            }
+        )
+    else:
+        holistic_assets = (
+            root / "android" / "app" / "src" / "holisticCanary" / "assets"
+        )
+        contract["holistic_task_sha256"] = file_sha256(
+            holistic_assets / "holistic_landmarker.task"
+        )
+    if test_apk is not None:
+        contract["test_apk_sha256"] = file_sha256(test_apk)
+    validate_run_contract(contract)
+    return contract
+
+
 def write_evaluation_checkpoint(
     *,
     output: Path,
@@ -93,11 +317,36 @@ def write_evaluation_checkpoint(
     video_pose_interval: int | None = None,
     video_face_interval: int | None = None,
     hand_detection_confidence: float | None = None,
+    hand_presence_confidence: float | None = None,
+    hand_tracking_confidence: float | None = None,
+    front_end: str | None = None,
+    evaluation_semantics: str | None = None,
+    run_contract: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
+    if evaluation_semantics is not None or run_contract is not None:
+        validate_evaluation_semantics(
+            mode=mode,
+            evaluation_semantics=evaluation_semantics,
+            sequence_mode=video_sequence_mode,
+        )
+    if evaluation_semantics is not None and run_contract is None:
+        raise ValueError(
+            "explicit evaluation semantics require an immutable run contract; "
+            "legacy schema v1 cannot carry new P0 semantics"
+        )
+    if run_contract is not None:
+        validate_run_contract(run_contract)
+        if run_contract["evaluation_semantics"] != evaluation_semantics:
+            raise ValueError("run contract evaluation semantics do not match checkpoint")
+        for record in records:
+            validate_lifecycle_record(
+                record,
+                evaluation_semantics=evaluation_semantics,
+            )
     successful = [record for record in records if not record.get("error")]
     summary = summarize_device_results(records) if successful else None
     payload: dict[str, object] = {
-        "schema_version": 1,
+        "schema_version": 2 if run_contract is not None else 1,
         "complete": complete,
         "device": serial,
         "mode": mode,
@@ -110,6 +359,10 @@ def write_evaluation_checkpoint(
     }
     if mode == "video" and video_sequence_mode is not None:
         payload["video_sequence_mode"] = video_sequence_mode
+    if mode == "video" and front_end is not None:
+        if front_end not in FRONT_ENDS:
+            raise ValueError(f"unsupported Android front end: {front_end}")
+        payload["front_end"] = front_end
     if mode == "video" and video_target_fps is not None:
         payload["video_target_fps"] = float(video_target_fps)
     if mode == "video" and video_pose_interval is not None:
@@ -118,6 +371,15 @@ def write_evaluation_checkpoint(
         payload["video_face_interval"] = int(video_face_interval)
     if mode == "video" and hand_detection_confidence is not None:
         payload["hand_detection_confidence"] = float(hand_detection_confidence)
+    if mode == "video" and hand_presence_confidence is not None:
+        payload["hand_presence_confidence"] = float(hand_presence_confidence)
+    if mode == "video" and hand_tracking_confidence is not None:
+        payload["hand_tracking_confidence"] = float(hand_tracking_confidence)
+    if mode == "video" and evaluation_semantics is not None:
+        payload["evaluation_semantics"] = evaluation_semantics
+    if run_contract is not None:
+        payload["run_contract"] = normalize_run_contract(run_contract)
+        payload["run_id"] = run_id(run_contract)
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix(output.suffix + ".tmp")
     temporary.write_text(
@@ -271,6 +533,48 @@ def parse_device_result_json(output: str) -> dict[str, object]:
     return payload
 
 
+def validate_device_batch_result(
+    payload: Mapping[str, object],
+    *,
+    mode: str,
+    evaluation_semantics: str | None,
+    run_contract: Mapping[str, object] | None,
+) -> list[dict[str, object]]:
+    """Bind device output to its manifest contract and reconcile every record."""
+    expected_schema = 2 if run_contract is not None else 1
+    if payload.get("schema_version") != expected_schema:
+        raise RuntimeError("device result schema version does not match the request")
+    if payload.get("mode") != mode:
+        raise RuntimeError("device result mode does not match the requested mode")
+    if run_contract is not None:
+        if payload.get("evaluation_semantics") != evaluation_semantics:
+            raise RuntimeError("device result evaluation semantics do not match")
+        if payload.get("run_id") != run_id(run_contract):
+            raise RuntimeError("device result run ID does not match the requested contract")
+        stored_contract = payload.get("run_contract")
+        if not isinstance(stored_contract, dict):
+            raise RuntimeError("device result is missing its run contract")
+        try:
+            stored_run_id = run_id(stored_contract)
+        except (TypeError, ValueError) as error:
+            raise RuntimeError(f"device result has an invalid run contract: {error}") from error
+        if stored_run_id != payload.get("run_id"):
+            raise RuntimeError("device result run contract does not match its run ID")
+    records = payload.get("records")
+    if not isinstance(records, list) or not all(isinstance(item, dict) for item in records):
+        raise RuntimeError("device result does not contain a records list")
+    if run_contract is not None:
+        for record in records:
+            try:
+                validate_lifecycle_record(
+                    record,
+                    evaluation_semantics=evaluation_semantics,
+                )
+            except ValueError as error:
+                raise RuntimeError(f"invalid device lifecycle record: {error}") from error
+    return [dict(record) for record in records]
+
+
 def load_resume_records(
     output: Path,
     *,
@@ -282,20 +586,38 @@ def load_resume_records(
     video_pose_interval: int | None = None,
     video_face_interval: int | None = None,
     hand_detection_confidence: float | None = None,
+    hand_presence_confidence: float | None = None,
+    hand_tracking_confidence: float | None = None,
+    front_end: str | None = None,
     torch_threads: int | None = None,
+    evaluation_semantics: str | None = None,
+    run_contract: Mapping[str, object] | None = None,
 ) -> list[dict[str, object]]:
     """Load a compatible sequential checkpoint prefix for an interrupted run."""
     output = Path(output)
     if not output.is_file():
         return []
     payload = json.loads(output.read_text(encoding="utf-8"))
-    if payload.get("schema_version") != 1:
+    expected_schema = 2 if run_contract is not None else 1
+    if payload.get("schema_version") != expected_schema:
         raise ValueError("resume checkpoint has an unsupported schema version")
     if payload.get("mode") != mode:
         raise ValueError("resume checkpoint mode does not match the requested mode")
     if payload.get("split") != split:
         raise ValueError("resume checkpoint split does not match the requested split")
-    if payload.get("requested_samples") != len(samples):
+    records = payload.get("records")
+    if not isinstance(records, list) or not all(isinstance(item, dict) for item in records):
+        raise ValueError("resume checkpoint records must be a list of objects")
+    previous_requested = payload.get("requested_samples")
+    expands_completed_checkpoint = (
+        isinstance(previous_requested, int)
+        and not isinstance(previous_requested, bool)
+        and 0 < previous_requested < len(samples)
+        and payload.get("complete") is True
+        and payload.get("completed_samples") == previous_requested
+        and len(records) == previous_requested
+    )
+    if previous_requested != len(samples) and not expands_completed_checkpoint:
         raise ValueError("resume checkpoint sample count does not match the dataset selection")
     if "torch_threads" not in payload:
         raise ValueError("resume checkpoint is missing Torch thread count")
@@ -303,6 +625,24 @@ def load_resume_records(
         raise ValueError("resume checkpoint Torch thread count does not match")
     if mode == "video" and payload.get("video_sequence_mode") != video_sequence_mode:
         raise ValueError("resume checkpoint video sequence mode does not match")
+    if mode == "video" and front_end is not None and payload.get("front_end") != front_end:
+        raise ValueError("resume checkpoint front end does not match")
+    if run_contract is not None:
+        validate_evaluation_semantics(
+            mode=mode,
+            evaluation_semantics=evaluation_semantics,
+            sequence_mode=video_sequence_mode,
+        )
+        validate_run_contract(run_contract)
+        if payload.get("evaluation_semantics") != evaluation_semantics:
+            raise ValueError("resume checkpoint evaluation semantics do not match")
+        if payload.get("run_id") != run_id(run_contract):
+            raise ValueError("resume checkpoint run ID does not match")
+        stored_contract = payload.get("run_contract")
+        if not isinstance(stored_contract, dict):
+            raise ValueError("resume checkpoint is missing its run contract")
+        if run_id(stored_contract) != payload.get("run_id"):
+            raise ValueError("resume checkpoint run contract does not match its run ID")
     if mode == "video" and video_target_fps is not None and not math.isclose(
         float(payload.get("video_target_fps", float("nan"))),
         video_target_fps,
@@ -325,13 +665,26 @@ def load_resume_records(
         hand_detection_confidence,
     ):
         raise ValueError("resume checkpoint hand detection confidence does not match")
-    records = payload.get("records")
-    if not isinstance(records, list) or not all(isinstance(item, dict) for item in records):
-        raise ValueError("resume checkpoint records must be a list of objects")
+    if mode == "video" and hand_presence_confidence is not None and not math.isclose(
+        float(payload.get("hand_presence_confidence", float("nan"))),
+        hand_presence_confidence,
+    ):
+        raise ValueError("resume checkpoint hand presence confidence does not match")
+    if mode == "video" and hand_tracking_confidence is not None and not math.isclose(
+        float(payload.get("hand_tracking_confidence", float("nan"))),
+        hand_tracking_confidence,
+    ):
+        raise ValueError("resume checkpoint hand tracking confidence does not match")
     expected_ids = [sample.sample_id for sample in samples]
     actual_ids = [str(record.get("sample_id", "")) for record in records]
     if actual_ids != expected_ids[: len(actual_ids)]:
         raise ValueError("resume checkpoint records are not a prefix of selected samples")
+    if run_contract is not None:
+        for record in records:
+            validate_lifecycle_record(
+                record,
+                evaluation_semantics=evaluation_semantics,
+            )
     return [dict(record) for record in records]
 
 
@@ -502,24 +855,20 @@ def _resolve_gradle(explicit: Path | None) -> Path:
     )
 
 
-def _install_test_apks(gradle: Path, adb: Path, serial: str) -> None:
+def _install_test_apks(
+    gradle: Path,
+    adb: Path,
+    serial: str,
+    artifacts: AndroidArtifacts,
+) -> None:
     _run(
-        [str(gradle), "assembleDebug", "assembleDebugAndroidTest"],
+        [str(gradle), *artifacts.gradle_tasks],
         cwd=ANDROID_DIR,
         stream=True,
         label="Gradle APK build",
     )
-    target_apk = ANDROID_DIR / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
-    test_apk = (
-        ANDROID_DIR
-        / "app"
-        / "build"
-        / "outputs"
-        / "apk"
-        / "androidTest"
-        / "debug"
-        / "app-debug-androidTest.apk"
-    )
+    target_apk = artifacts.target_apk
+    test_apk = artifacts.test_apk
     for apk in (target_apk, test_apk):
         if not apk.is_file():
             raise FileNotFoundError(f"Gradle did not produce expected APK: {apk}")
@@ -608,6 +957,7 @@ def _read_private_bytes(
     adb: Path,
     serial: str,
     private_relative_path: str,
+    timeout_seconds: float = 60.0,
 ) -> bytes:
     command = _adb_prefix(adb, serial) + [
         "exec-out",
@@ -617,7 +967,12 @@ def _read_private_bytes(
         private_relative_path,
     ]
     _log(f"START Retrieve device feature dump: {private_relative_path}")
-    completed = subprocess.run(command, capture_output=True)
+    try:
+        completed = subprocess.run(command, capture_output=True, timeout=timeout_seconds)
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(
+            f"timed out retrieving device feature dump {private_relative_path}"
+        ) from error
     if completed.returncode != 0:
         error = completed.stderr.decode("utf-8", errors="replace")
         raise RuntimeError(
@@ -632,6 +987,194 @@ def _read_private_bytes(
     return completed.stdout
 
 
+def _safe_private_relative_path(value: object) -> str:
+    relative = str(value).replace("\\", "/")
+    parts = relative.split("/")
+    if not relative or relative.startswith("/") or any(part in {"", ".", ".."} for part in parts):
+        raise RuntimeError(f"unsafe device oracle artifact path: {relative}")
+    return relative
+
+
+def publish_oracle_directory(
+    staging: Path,
+    destination: Path,
+    *,
+    max_attempts: int = 6,
+    retry_delay_seconds: float = 0.1,
+) -> None:
+    """Atomically publish one Oracle directory despite transient Windows locks."""
+    if max_attempts <= 0:
+        raise ValueError("oracle publish max_attempts must be positive")
+    for attempt in range(1, max_attempts + 1):
+        try:
+            Path(staging).replace(destination)
+            return
+        except PermissionError as error:
+            if Path(destination).exists():
+                raise RuntimeError(
+                    f"refusing to overwrite existing oracle destination: {destination}"
+                ) from error
+            if attempt == max_attempts:
+                raise RuntimeError(
+                    f"unable to publish oracle directory after {max_attempts} attempts: "
+                    f"{destination}"
+                ) from error
+            delay = retry_delay_seconds * (2 ** (attempt - 1))
+            _log(
+                f"RETRY oracle directory publish {attempt + 1}/{max_attempts} "
+                f"after transient permission error: {destination}"
+            )
+            time.sleep(delay)
+
+
+def retrieve_oracle_ladder(
+    *,
+    adb: Path,
+    serial: str,
+    private_root: str,
+    record: Mapping[str, object],
+    output_root: Path,
+    run_id: str,
+) -> Path:
+    """Pull a complete manifest-bound L0-L5 ladder before device cleanup."""
+    if re.fullmatch(r"[0-9a-f]{64}", run_id) is None:
+        raise RuntimeError("oracle run_id must be a SHA-256 digest")
+    sample_id = str(record.get("sample_id", ""))
+    if not sample_id or safe_feature_dump_name(sample_id) != sample_id:
+        raise RuntimeError(f"unsafe oracle sample ID: {sample_id}")
+    manifest_relative = _safe_private_relative_path(record.get("oracle_ladder_dump", ""))
+    expected_manifest_hash = record.get("oracle_ladder_sha256")
+    if not isinstance(expected_manifest_hash, str) or re.fullmatch(
+        r"[0-9a-f]{64}", expected_manifest_hash
+    ) is None:
+        raise RuntimeError("oracle record is missing its manifest SHA-256")
+    manifest_bytes = _read_private_bytes(
+        adb, serial, f"{private_root}/{manifest_relative}"
+    )
+    if hashlib.sha256(manifest_bytes).hexdigest() != expected_manifest_hash:
+        raise RuntimeError("device oracle manifest SHA-256 mismatch")
+    try:
+        manifest = json.loads(manifest_bytes)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(f"invalid device oracle manifest: {error}") from error
+    if (
+        not isinstance(manifest, Mapping)
+        or manifest.get("complete") is not True
+        or manifest.get("sample_id") != sample_id
+        or manifest.get("run_id") != run_id
+    ):
+        raise RuntimeError("device oracle manifest is incomplete or bound to another run/sample")
+    try:
+        validate_l0_protocol(manifest.get("l0_protocol"))
+    except (TypeError, ValueError) as error:
+        raise RuntimeError(f"device oracle manifest has invalid L0 protocol: {error}") from error
+    layers = manifest.get("layers")
+    if not isinstance(layers, Mapping) or set(layers) != {"L0", "L1", "L2", "L3", "L4", "L5"}:
+        raise RuntimeError("device oracle manifest must contain exactly L0-L5")
+    artifacts: list[Mapping[str, object]] = []
+    for layer_name in ("L0", "L1", "L2", "L4", "L5"):
+        entry = layers[layer_name]
+        if not isinstance(entry, Mapping):
+            raise RuntimeError(f"invalid {layer_name} oracle artifact")
+        artifacts.append(entry)
+    l3 = layers["L3"]
+    streams = l3.get("streams") if isinstance(l3, Mapping) else None
+    if not isinstance(streams, Mapping) or set(streams) != {"joint", "bone", "motion"}:
+        raise RuntimeError("L3 must contain joint, bone, and motion artifacts")
+    artifacts.extend(streams.values())
+
+    run_directory = Path(output_root) / run_id
+    run_directory.mkdir(parents=True, exist_ok=True)
+    destination = run_directory / sample_id
+    if destination.exists():
+        if (destination / "oracle_manifest.json").read_bytes() != manifest_bytes:
+            raise RuntimeError(f"immutable oracle destination already differs: {destination}")
+        return destination
+    with tempfile.TemporaryDirectory(prefix=f".{sample_id}-", dir=run_directory) as temporary:
+        staging = Path(temporary) / sample_id
+        staging.mkdir()
+        (staging / "oracle_manifest.json").write_bytes(manifest_bytes)
+        fetched: dict[str, bytes] = {}
+        seen_paths: set[str] = set()
+        for artifact in artifacts:
+            relative = _safe_private_relative_path(artifact.get("path", ""))
+            if not relative.startswith(f"oracle/{sample_id}/"):
+                raise RuntimeError(f"oracle artifact is outside deterministic sample namespace: {relative}")
+            if relative in seen_paths:
+                raise RuntimeError(f"oracle artifact path is reused across layers: {relative}")
+            seen_paths.add(relative)
+            expected_hash = artifact.get("sha256")
+            expected_size = artifact.get("size")
+            if (not isinstance(expected_hash, str) or re.fullmatch(r"[0-9a-f]{64}", expected_hash) is None
+                    or not isinstance(expected_size, int) or expected_size <= 0):
+                raise RuntimeError(f"oracle artifact requires valid SHA-256 and positive size: {relative}")
+            payload = _read_private_bytes(adb, serial, f"{private_root}/{relative}")
+            if len(payload) != expected_size:
+                raise RuntimeError(f"oracle artifact size mismatch: {relative}")
+            if hashlib.sha256(payload).hexdigest() != expected_hash:
+                raise RuntimeError(f"oracle artifact SHA-256 mismatch: {relative}")
+            target = staging / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(payload)
+        publish_oracle_directory(staging, destination)
+    return destination
+
+
+def resolve_oracle_alignment_paths(
+    oracle_directory: Path,
+    *,
+    sample_id: str,
+) -> dict[str, Path]:
+    """Resolve and re-verify the L1/L2 files in a retrieved Oracle ladder."""
+    manifest_path = Path(oracle_directory) / "oracle_manifest.json"
+    try:
+        manifest = json.loads(manifest_path.read_bytes())
+    except (OSError, json.JSONDecodeError) as error:
+        raise RuntimeError(f"unable to read retrieved oracle manifest: {manifest_path}") from error
+    if not isinstance(manifest, Mapping) or manifest.get("sample_id") != sample_id:
+        raise RuntimeError("retrieved oracle manifest is bound to another sample")
+    layers = manifest.get("layers")
+    if not isinstance(layers, Mapping):
+        raise RuntimeError("retrieved oracle manifest has no layers")
+
+    resolved: dict[str, Path] = {}
+    root = Path(oracle_directory).resolve()
+    expected_prefix = f"oracle/{sample_id}/"
+    for kind, layer_name in (("raw", "L1"), ("model", "L2")):
+        artifact = layers.get(layer_name)
+        if not isinstance(artifact, Mapping):
+            raise RuntimeError(f"retrieved oracle manifest has no {layer_name} artifact")
+        try:
+            relative = _safe_private_relative_path(artifact.get("path", ""))
+        except RuntimeError as error:
+            raise RuntimeError(
+                f"unsafe oracle alignment artifact path for {layer_name}"
+            ) from error
+        if not relative.startswith(expected_prefix):
+            raise RuntimeError(
+                f"unsafe oracle alignment artifact path for {layer_name}: {relative}"
+            )
+        path = (root / Path(relative)).resolve()
+        if root not in path.parents:
+            raise RuntimeError(
+                f"unsafe oracle alignment artifact path for {layer_name}: {relative}"
+            )
+        expected_size = artifact.get("size")
+        expected_hash = artifact.get("sha256")
+        if not path.is_file():
+            raise RuntimeError(f"retrieved oracle alignment artifact is missing: {path}")
+        payload = path.read_bytes()
+        if not isinstance(expected_size, int) or len(payload) != expected_size:
+            raise RuntimeError(f"retrieved oracle alignment artifact size mismatch: {path}")
+        if (
+            not isinstance(expected_hash, str)
+            or hashlib.sha256(payload).hexdigest() != expected_hash
+        ):
+            raise RuntimeError(f"retrieved oracle alignment artifact SHA-256 mismatch: {path}")
+        resolved[kind] = path
+    return resolved
+
+
 def _evaluate_batch(
     *,
     adb: Path,
@@ -644,6 +1187,11 @@ def _evaluate_batch(
     video_pose_interval: int,
     video_face_interval: int,
     hand_detection_confidence: float,
+    hand_presence_confidence: float,
+    hand_tracking_confidence: float,
+    front_end: str,
+    evaluation_semantics: str | None,
+    run_contract: Mapping[str, object] | None,
     torch_threads: int | None,
     feature_alignment_dir: Path | None,
     samples: Sequence[EvaluationSample],
@@ -666,7 +1214,12 @@ def _evaluate_batch(
             pose_interval=video_pose_interval,
             face_interval=video_face_interval,
             hand_detection_confidence=hand_detection_confidence,
+            hand_presence_confidence=hand_presence_confidence,
+            hand_tracking_confidence=hand_tracking_confidence,
+            front_end=front_end,
             dump_features=feature_alignment_dir is not None,
+            evaluation_semantics=evaluation_semantics,
+            run_contract=run_contract,
         )
         _stage_file(
             adb=adb,
@@ -697,6 +1250,7 @@ def _evaluate_batch(
             torch_threads=torch_threads,
         )
         keep_alive_started = False
+        oracle_retrieval_complete = feature_alignment_dir is None
 
         def handle_instrumentation_output(line: str) -> None:
             nonlocal keep_alive_started
@@ -724,17 +1278,38 @@ def _evaluate_batch(
             payload = _read_private_json(
                 adb, serial, f"{private_root}/results.json"
             )
-            if payload.get("mode") != mode:
-                raise RuntimeError("device result mode does not match the requested mode")
-            records = payload.get("records")
-            if not isinstance(records, list):
-                raise RuntimeError("device result does not contain a records list")
+            records = validate_device_batch_result(
+                payload,
+                mode=mode,
+                evaluation_semantics=evaluation_semantics,
+                run_contract=run_contract,
+            )
             _log(
                 f"RESULT batch {batch_index + 1}: received {len(records)} records"
             )
             if feature_alignment_dir is not None:
                 feature_alignment_dir.mkdir(parents=True, exist_ok=True)
+                result_run_id = payload.get("run_id")
+                if run_contract is not None and not isinstance(result_run_id, str):
+                    raise RuntimeError("P0 oracle retrieval requires the device run ID")
                 for record in records:
+                    if run_contract is not None:
+                        oracle_path = retrieve_oracle_ladder(
+                            adb=adb,
+                            serial=serial,
+                            private_root=private_root,
+                            record=record,
+                            output_root=feature_alignment_dir,
+                            run_id=str(result_run_id),
+                        )
+                        record["android_oracle_ladder_path"] = str(oracle_path.resolve())
+                        alignment_paths = resolve_oracle_alignment_paths(
+                            oracle_path,
+                            sample_id=str(record.get("sample_id", "")),
+                        )
+                        for kind, path in alignment_paths.items():
+                            record[f"android_{kind}_feature_path"] = str(path)
+                        continue
                     sample_id = str(record.get("sample_id", "sample"))
                     safe_name = safe_feature_dump_name(sample_id)
                     for kind in ("raw", "model"):
@@ -758,6 +1333,7 @@ def _evaluate_batch(
                         record[f"android_{kind}_feature_path"] = str(
                             host_path.resolve()
                         )
+                oracle_retrieval_complete = True
             return records
         except TimeoutError:
             _log(
@@ -771,7 +1347,7 @@ def _evaluate_batch(
             )
             raise
         finally:
-            if not keep_device_files:
+            if not keep_device_files and oracle_retrieval_complete:
                 _log(f"CLEAN device batch directory {private_root}")
                 subprocess.run(
                     _adb_prefix(adb, serial)
@@ -784,6 +1360,11 @@ def _evaluate_batch(
                         private_root,
                     ],
                     capture_output=True,
+                )
+            elif not keep_device_files:
+                _log(
+                    f"PRESERVE device batch directory {private_root}: "
+                    "oracle retrieval did not complete"
                 )
 
 
@@ -802,6 +1383,12 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--adb", type=Path)
     parser.add_argument("--gradle", type=Path)
     parser.add_argument("--skip-build", action="store_true")
+    parser.add_argument(
+        "--front-end",
+        choices=sorted(FRONT_ENDS),
+        default="three_tasks",
+        help="isolated Android landmark front end (default: three_tasks)",
+    )
     parser.add_argument(
         "--torch-threads",
         type=int,
@@ -843,6 +1430,24 @@ def _parse_args() -> argparse.Namespace:
         help=(
             "HandLandmarker detection, presence, and tracking confidence; "
             "does not change Pose/Face thresholds (default: 0.5)"
+        ),
+    )
+    parser.add_argument(
+        "--hand-presence-confidence",
+        type=float,
+        help="HandLandmarker presence threshold; defaults to detection confidence",
+    )
+    parser.add_argument(
+        "--hand-tracking-confidence",
+        type=float,
+        help="HandLandmarker tracking threshold; defaults to detection confidence",
+    )
+    parser.add_argument(
+        "--evaluation-semantics",
+        choices=sorted(EVALUATION_SEMANTICS),
+        help=(
+            "required for new video evidence: deterministic quality_whole_clip "
+            "or wall-clock-paced realtime_replay"
         ),
     )
     parser.add_argument(
@@ -904,8 +1509,32 @@ def main() -> None:
         raise ValueError("--video-pose-interval must be between 1 and 15")
     if not 1 <= args.video_face_interval <= 15:
         raise ValueError("--video-face-interval must be between 1 and 15")
+    validate_front_end_schedule(
+        args.front_end,
+        args.video_pose_interval,
+        args.video_face_interval,
+    )
     if not 0.1 <= args.hand_detection_confidence <= 0.9:
         raise ValueError("--hand-detection-confidence must be between 0.1 and 0.9")
+    if args.hand_presence_confidence is None:
+        args.hand_presence_confidence = args.hand_detection_confidence
+    if args.hand_tracking_confidence is None:
+        args.hand_tracking_confidence = args.hand_detection_confidence
+    if not 0.1 <= args.hand_presence_confidence <= 0.9:
+        raise ValueError("--hand-presence-confidence must be between 0.1 and 0.9")
+    if not 0.1 <= args.hand_tracking_confidence <= 0.9:
+        raise ValueError("--hand-tracking-confidence must be between 0.1 and 0.9")
+    if args.mode == "video" and args.evaluation_semantics is not None:
+        expected_sequence_mode = SEMANTICS_SEQUENCE_MODE[args.evaluation_semantics]
+        if "--video-sequence-mode" not in sys.argv[1:]:
+            args.video_sequence_mode = expected_sequence_mode
+    validate_evaluation_semantics(
+        mode=args.mode,
+        evaluation_semantics=args.evaluation_semantics,
+        sequence_mode=args.video_sequence_mode if args.mode == "video" else None,
+    )
+    if args.evaluation_semantics is not None:
+        require_available_evaluation_semantics(args.evaluation_semantics)
     if args.feature_alignment_dir is not None and (
         args.mode != "video" or args.video_sequence_mode != "whole_clip_aligned"
     ):
@@ -921,21 +1550,46 @@ def main() -> None:
         f"torch_threads={args.torch_threads}, "
         f"video_target_fps={args.video_target_fps}, "
         f"video_sequence_mode={args.video_sequence_mode}, "
+        f"evaluation_semantics={args.evaluation_semantics}, "
         f"video_pose_interval={args.video_pose_interval}, "
         f"video_face_interval={args.video_face_interval}, "
         f"hand_detection_confidence={args.hand_detection_confidence}, "
+        f"hand_presence_confidence={args.hand_presence_confidence}, "
+        f"hand_tracking_confidence={args.hand_tracking_confidence}, "
+        f"front_end={args.front_end}, "
         f"instrumentation_timeout_seconds={args.instrumentation_timeout_seconds}"
     )
     adb = resolve_adb(explicit=args.adb)
     _log(f"ADB resolved: {adb}")
     serial = select_device(_connected_devices(adb), args.device)
     _log(f"DEVICE selected: {serial}")
+    artifacts = android_artifacts(args.front_end)
     if not args.skip_build:
         gradle = _resolve_gradle(args.gradle)
         _log(f"GRADLE resolved: {gradle}")
-        _install_test_apks(gradle, adb, serial)
+        _install_test_apks(gradle, adb, serial, artifacts)
     else:
         _log("SKIP APK build/install (--skip-build)")
+    run_contract = (
+        build_android_run_contract(
+            project_root=PROJECT_ROOT,
+            apk=artifacts.target_apk,
+            test_apk=artifacts.test_apk,
+            evaluation_semantics=args.evaluation_semantics,
+            video_target_fps=args.video_target_fps,
+            video_pose_interval=args.video_pose_interval,
+            video_face_interval=args.video_face_interval,
+            hand_detection_confidence=args.hand_detection_confidence,
+            hand_presence_confidence=args.hand_presence_confidence,
+            hand_tracking_confidence=args.hand_tracking_confidence,
+            torch_threads=args.torch_threads,
+            front_end=args.front_end,
+        )
+        if args.mode == "video"
+        else None
+    )
+    if run_contract is not None:
+        _log(f"RUN contract frozen: run_id={run_id(run_contract)}")
     app_data_dir = _app_data_dir(adb, serial)
     _log(f"APP private directory: {app_data_dir}")
 
@@ -963,7 +1617,12 @@ def main() -> None:
             video_pose_interval=args.video_pose_interval,
             video_face_interval=args.video_face_interval,
             hand_detection_confidence=args.hand_detection_confidence,
+            hand_presence_confidence=args.hand_presence_confidence,
+            hand_tracking_confidence=args.hand_tracking_confidence,
+            front_end=args.front_end,
             torch_threads=args.torch_threads,
+            evaluation_semantics=args.evaluation_semantics,
+            run_contract=run_contract,
         )
         if args.resume
         else []
@@ -993,6 +1652,11 @@ def main() -> None:
                     video_pose_interval=args.video_pose_interval,
                     video_face_interval=args.video_face_interval,
                     hand_detection_confidence=args.hand_detection_confidence,
+                    hand_presence_confidence=args.hand_presence_confidence,
+                    hand_tracking_confidence=args.hand_tracking_confidence,
+                    front_end=args.front_end,
+                    evaluation_semantics=args.evaluation_semantics,
+                    run_contract=run_contract,
                     torch_threads=args.torch_threads,
                     feature_alignment_dir=args.feature_alignment_dir,
                     samples=batch,
@@ -1009,12 +1673,30 @@ def main() -> None:
                 f"GIVE UP batch {batch_index + 1} after "
                 f"{args.max_batch_attempts} attempts"
             )
+            finalized_at_ms = int(time.monotonic() * 1000)
+            lifecycle = (
+                {
+                    "camera_or_decoder_frames": 0,
+                    "gate_accepted": 0,
+                    "task_submitted": 0,
+                    "task_callbacks": 0,
+                    "task_busy_drops": 0,
+                    "queue_replacements": 0,
+                    "max_queue_depth": 0,
+                    "retained_frame_age_ms": 0.0,
+                    "finalization_started_at_ms": finalized_at_ms,
+                    "finalization_completed_at_ms": finalized_at_ms,
+                }
+                if run_contract is not None
+                else {}
+            )
             batch_records = [
                 {
                     "sample_id": sample.sample_id,
                     "reference": sample.reference,
                     "prediction": "",
                     "error": str(error),
+                    **lifecycle,
                 }
                 for sample in batch
             ]
@@ -1041,6 +1723,15 @@ def main() -> None:
             hand_detection_confidence=(
                 args.hand_detection_confidence if args.mode == "video" else None
             ),
+            hand_presence_confidence=(
+                args.hand_presence_confidence if args.mode == "video" else None
+            ),
+            hand_tracking_confidence=(
+                args.hand_tracking_confidence if args.mode == "video" else None
+            ),
+            front_end=(args.front_end if args.mode == "video" else None),
+            evaluation_semantics=args.evaluation_semantics,
+            run_contract=run_contract,
         )
         _log(f"CHECKPOINT written: {output.resolve()}")
         _log(f"BATCH {batch_index + 1} complete: total_records={len(records)}")
@@ -1068,12 +1759,29 @@ def main() -> None:
         hand_detection_confidence=(
             args.hand_detection_confidence if args.mode == "video" else None
         ),
+        hand_presence_confidence=(
+            args.hand_presence_confidence if args.mode == "video" else None
+        ),
+        hand_tracking_confidence=(
+            args.hand_tracking_confidence if args.mode == "video" else None
+        ),
+        front_end=(args.front_end if args.mode == "video" else None),
+        evaluation_semantics=args.evaluation_semantics,
+        run_contract=run_contract,
     )
     _log(f"OUTPUT written: {output.resolve()}")
     print(json.dumps(payload["summary"], ensure_ascii=False, indent=2))
     if args.feature_alignment_dir is not None:
         alignment_pairs = []
         for record in records:
+            oracle_directory = record.get("android_oracle_ladder_path")
+            if oracle_directory and not record.get("error"):
+                trusted_paths = resolve_oracle_alignment_paths(
+                    Path(str(oracle_directory)),
+                    sample_id=str(record.get("sample_id", "")),
+                )
+                for kind, path in trusted_paths.items():
+                    record[f"android_{kind}_feature_path"] = str(path)
             raw_path = record.get("android_raw_feature_path")
             model_path = record.get("android_model_feature_path")
             if not raw_path or not model_path or record.get("error"):

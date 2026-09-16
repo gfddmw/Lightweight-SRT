@@ -119,6 +119,11 @@ def summarize_device_results(records: Sequence[Mapping[str, object]]) -> dict[st
     }
     stage_fields = {
         "video_decode": "video_decode_ms",
+        "codec_wait": "codec_wait_ms",
+        "plane_copy": "plane_copy_ms",
+        "yuv_conversion": "yuv_conversion_ms",
+        "bitmap_allocation": "bitmap_allocation_ms",
+        "resize": "resize_ms",
         "hand_landmarker": "hand_landmarker_ms",
         "pose_landmarker": "pose_landmarker_ms",
         "face_landmarker": "face_landmarker_ms",

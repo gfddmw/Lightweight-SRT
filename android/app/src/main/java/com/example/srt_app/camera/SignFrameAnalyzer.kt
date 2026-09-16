@@ -1,5 +1,6 @@
 package com.example.srt_app.camera
 
+import android.os.SystemClock
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import com.example.srt_app.ml.HolisticLandmarkerHelper
@@ -10,13 +11,17 @@ import com.example.srt_app.ml.HolisticLandmarkerHelper
  */
 internal class SignFrameAnalyzer(
     private val holisticLandmarkerHelper: HolisticLandmarkerHelper?,
-    private val frameRateGate: FrameRateGate = FrameRateGate(
-        activeFramesPerSecond = 15.0,
-        idleFramesPerSecond = 5.0,
-    ),
+    activeFramesPerSecond: Double = CameraCanaryConfig.DEFAULT_ACTIVE_FRAMES_PER_SECOND,
+    idleFramesPerSecond: Double = CameraCanaryConfig.DEFAULT_IDLE_FRAMES_PER_SECOND,
+    private val forceActive: Boolean = false,
 ) : ImageAnalysis.Analyzer {
+    private val frameRateGate = FrameRateGate(
+        activeFramesPerSecond = activeFramesPerSecond,
+        idleFramesPerSecond = idleFramesPerSecond,
+    )
 
     override fun analyze(image: ImageProxy) {
+        val analyzerStartedAtNs = SystemClock.elapsedRealtimeNanos()
         if (holisticLandmarkerHelper == null) {
             image.close()
             return
@@ -24,13 +29,16 @@ internal class SignFrameAnalyzer(
         if (
             !frameRateGate.shouldProcess(
                 timestampNs = image.imageInfo.timestamp,
-                active = holisticLandmarkerHelper.isHandTrackingActive(),
+                active = forceActive || holisticLandmarkerHelper.isHandTrackingActive(),
             )
         ) {
             image.close()
             return
         }
 
-        holisticLandmarkerHelper.detectLiveStream(image)
+        holisticLandmarkerHelper.detectLiveStream(
+            imageProxy = image,
+            analyzerStartedAtNs = analyzerStartedAtNs,
+        )
     }
 }

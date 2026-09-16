@@ -120,6 +120,10 @@ class LightweightTranslator(
         val text: String,
         val confidence: Float,
         val tokenIds: List<Int> = emptyList(),
+        /** Same-forward logits for evaluation oracles; null on failed inference. */
+        val logits: FloatArray? = null,
+        val logitTimeSteps: Int = 0,
+        val logitClassCount: Int = 0,
     )
 
     suspend fun translate(framesFeature: FloatArray): TranslationResult {
@@ -148,8 +152,9 @@ class LightweightTranslator(
                     "Unexpected CSL-Daily logits shape: ${shape.contentToString()}"
                 }
                 val decodeStartedAt = SystemClock.elapsedRealtime()
+                val logits = output.dataAsFloatArray
                 val decoded = decoder.decode(
-                    logits = output.dataAsFloatArray,
+                    logits = logits,
                     timeSteps = shape[1].toInt(),
                     classCount = shape[2].toInt(),
                 )
@@ -163,7 +168,14 @@ class LightweightTranslator(
                         "tokens=${decoded.tokenIds.size} confidence=${decoded.confidence} " +
                         "blank=${text.isBlank()}",
                 )
-                TranslationResult(text, decoded.confidence, decoded.tokenIds)
+                TranslationResult(
+                    text = text,
+                    confidence = decoded.confidence,
+                    tokenIds = decoded.tokenIds,
+                    logits = logits,
+                    logitTimeSteps = shape[1].toInt(),
+                    logitClassCount = shape[2].toInt(),
+                )
             } catch (error: Throwable) {
                 Log.e(TAG, "CSL-Daily inference failed", error)
                 TranslationResult("", 0.0f)

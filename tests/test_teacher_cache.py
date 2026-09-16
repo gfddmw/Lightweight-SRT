@@ -114,7 +114,7 @@ class TeacherCacheSafetyTest(unittest.TestCase):
                     "sha256": teacher_cache.sha256_file(checkpoint),
                 },
                 "teacher": {
-                    "family": "CorrNet+",
+                    "family": "legacy_video_teacher",
                     "gloss_dict": {
                         "path": str(gloss_dict),
                         "sha256": teacher_cache.sha256_file(gloss_dict),
@@ -135,7 +135,7 @@ class TeacherCacheSafetyTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "gloss dictionary SHA256"):
                 teacher_cache.validate_cache_for_training(root, ["train-1"])
 
-    def test_training_cache_rejects_tampered_cosign_gloss_vocabulary(self):
+    def test_training_cache_rejects_tampered_gloss_vocabulary(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             (root / "features").mkdir()
@@ -153,7 +153,7 @@ class TeacherCacheSafetyTest(unittest.TestCase):
                     "sha256": teacher_cache.sha256_file(checkpoint),
                 },
                 "teacher": {
-                    "family": "CoSign",
+                    "family": "native_frame_teacher",
                     "gloss_vocab": {
                         "path": str(gloss_vocab),
                         "sha256": teacher_cache.sha256_file(gloss_vocab),

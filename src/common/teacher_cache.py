@@ -1,4 +1,4 @@
-"""Fail-closed utilities for CorrNet teacher-logit caches."""
+"""Fail-closed utilities for teacher-logit caches."""
 
 from __future__ import annotations
 
@@ -203,9 +203,8 @@ def strict_load_checkpoint(
     checkpoint_path = Path(checkpoint_path).resolve()
     if not checkpoint_path.is_file():
         raise FileNotFoundError(f"Teacher checkpoint not found: {checkpoint_path}")
-    # This repository's trusted CorrNet checkpoint contains NumPy metadata and
-    # predates PyTorch 2.6's weights_only=True default. Integrity is separately
-    # pinned by SHA256 in every cache manifest.
+    # Legacy trusted checkpoints may contain NumPy metadata and predate
+    # PyTorch 2.6's weights_only=True default. Cache manifests pin integrity.
     checkpoint = torch.load(
         checkpoint_path,
         map_location=map_location,

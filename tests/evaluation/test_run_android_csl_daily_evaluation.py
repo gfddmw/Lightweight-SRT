@@ -2,6 +2,7 @@ from pathlib import Path
 import json
 import subprocess
 import sys
+import hashlib
 
 import pytest
 
@@ -217,6 +218,159 @@ def test_feature_dump_filename_cannot_escape_output_directory():
     assert runner.safe_feature_dump_name("sample/id\\unsafe") == "sample_id_unsafe"
 
 
+def test_oracle_artifacts_are_verified_and_stored_under_run_id(tmp_path, monkeypatch):
+    payloads = {"feature_dumps/l0.json": b"frames", "feature_dumps/l1.srtf": b"tensor"}
+    manifest = {
+        "schema_version": 1,
+        "sample_id": "S1",
+        "run_id": "f" * 64,
+        "complete": True,
+        "l0_protocol": {
+            "orientation": "decoded_rotation_applied",
+            "crop": "full_frame",
+            "mirror": False,
+            "rgb_byte_order": "R,G,B",
+            "dimensions": {"width": 2, "height": 1},
+            "row_major": True,
+        },
+        "layers": {
+            "L0": {"path": "feature_dumps/l0.json", "sha256": hashlib.sha256(b"frames").hexdigest()},
+            "L1": {"path": "feature_dumps/l1.srtf", "sha256": hashlib.sha256(b"tensor").hexdigest()},
+            "L2": {"path": "feature_dumps/l1.srtf", "sha256": hashlib.sha256(b"tensor").hexdigest()},
+            "L3": {"streams": {name: {"path": "feature_dumps/l1.srtf", "sha256": hashlib.sha256(b"tensor").hexdigest()} for name in ("joint", "bone", "motion")}},
+            "L4": {"path": "feature_dumps/l1.srtf", "sha256": hashlib.sha256(b"tensor").hexdigest()},
+            "L5": {"path": "feature_dumps/l0.json", "sha256": hashlib.sha256(b"frames").hexdigest()},
+        },
+    }
+    manifest_bytes = json.dumps(manifest).encode()
+    payloads["feature_dumps/oracle.json"] = manifest_bytes
+    monkeypatch.setattr(runner, "_read_private_bytes", lambda adb, serial, path: payloads[path.split("batch/")[-1]])
+
+    with pytest.raises(RuntimeError, match="namespace"):
+        runner.retrieve_oracle_ladder(
+            adb=Path("adb"), serial="phone", private_root="files/device_eval/batch",
+            record={"sample_id": "S1", "oracle_ladder_dump": "feature_dumps/oracle.json", "oracle_ladder_sha256": hashlib.sha256(manifest_bytes).hexdigest()},
+            output_root=tmp_path, run_id="f" * 64,
+        )
+
+
+def test_oracle_retrieval_rejects_path_traversal_before_read(tmp_path):
+    with pytest.raises(RuntimeError, match="unsafe"):
+        runner.retrieve_oracle_ladder(
+            adb=Path("adb"), serial="phone", private_root="files/device_eval/batch",
+            record={"sample_id": "S1", "oracle_ladder_dump": "../oracle.json"},
+            output_root=tmp_path, run_id="f" * 64,
+        )
+
+
+def test_oracle_retrieval_successfully_pulls_complete_namespaced_artifacts(tmp_path, monkeypatch):
+    run_id = "a" * 64; sample = "S1"; remote = f"oracle/{sample}"
+    payloads = {}; layers = {}
+    for layer, name in (("L0", "l0.json"), ("L1", "l1.srtf"), ("L2", "l2.srtf"), ("L4", "l4.srtt"), ("L5", "l5.json")):
+        data = (layer.encode() * 8); path = f"{remote}/{name}"; payloads[path] = data
+        layers[layer] = {"path": path, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+    streams = {}
+    for name in ("joint", "bone", "motion"):
+        data = name.encode() * 8; path = f"{remote}/{name}.srtf"; payloads[path] = data
+        streams[name] = {"path": path, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+    layers["L3"] = {"streams": streams}
+    manifest = {"schema_version": 1, "sample_id": sample, "run_id": run_id, "complete": True,
+        "l0_protocol": {"orientation":"decoded_rotation_applied","crop":"full_frame","mirror":False,"rgb_byte_order":"R,G,B","dimensions":{"width":2,"height":1},"row_major":True}, "layers": layers}
+    manifest_bytes = json.dumps(manifest).encode(); payloads[f"{remote}/oracle_manifest.json"] = manifest_bytes
+    monkeypatch.setattr(runner, "_read_private_bytes", lambda adb, serial, path: payloads[path.split("batch/")[-1]])
+    destination = runner.retrieve_oracle_ladder(adb=Path("adb"), serial="p", private_root="files/device_eval/batch", record={"sample_id":sample,"oracle_ladder_dump":f"{remote}/oracle_manifest.json","oracle_ladder_sha256":hashlib.sha256(manifest_bytes).hexdigest()}, output_root=tmp_path, run_id=run_id)
+    assert destination == tmp_path / run_id / sample
+    assert (destination / "oracle_manifest.json").is_file()
+    assert not list((tmp_path / run_id).glob(".*"))
+
+
+def test_oracle_alignment_paths_use_manifest_l1_and_l2_artifacts(tmp_path):
+    sample = "S1"
+    destination = tmp_path / sample
+    artifact_dir = destination / "oracle" / sample
+    artifact_dir.mkdir(parents=True)
+    raw = artifact_dir / "000000_raw.srtf"
+    model = artifact_dir / "000000_model.srtf"
+    raw.write_bytes(b"SRTF raw")
+    model.write_bytes(b"SRTF model")
+    (destination / "oracle_manifest.json").write_text(
+        json.dumps(
+            {
+                "sample_id": sample,
+                "layers": {
+                    "L1": {
+                        "path": f"oracle/{sample}/{raw.name}",
+                        "sha256": hashlib.sha256(raw.read_bytes()).hexdigest(),
+                        "size": raw.stat().st_size,
+                    },
+                    "L2": {
+                        "path": f"oracle/{sample}/{model.name}",
+                        "sha256": hashlib.sha256(model.read_bytes()).hexdigest(),
+                        "size": model.stat().st_size,
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    paths = runner.resolve_oracle_alignment_paths(destination, sample_id=sample)
+
+    assert paths == {"raw": raw.resolve(), "model": model.resolve()}
+
+
+def test_oracle_alignment_paths_reject_artifact_outside_sample_directory(tmp_path):
+    sample = "S1"
+    destination = tmp_path / sample
+    destination.mkdir()
+    (destination / "oracle_manifest.json").write_text(
+        json.dumps(
+            {
+                "sample_id": sample,
+                "layers": {
+                    "L1": {"path": "../escape.srtf", "sha256": "0" * 64, "size": 1},
+                    "L2": {"path": "oracle/S1/model.srtf", "sha256": "0" * 64, "size": 1},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(RuntimeError, match="unsafe oracle alignment artifact path"):
+        runner.resolve_oracle_alignment_paths(destination, sample_id=sample)
+
+
+def test_oracle_directory_publish_retries_transient_windows_permission_error(
+    tmp_path,
+    monkeypatch,
+):
+    staging = tmp_path / "staging"
+    destination = tmp_path / "published"
+    staging.mkdir()
+    (staging / "oracle_manifest.json").write_text("{}", encoding="utf-8")
+    original_replace = Path.replace
+    attempts = 0
+
+    def flaky_replace(path, target):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise PermissionError(5, "transient scanner lock")
+        return original_replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", flaky_replace)
+
+    runner.publish_oracle_directory(
+        staging,
+        destination,
+        max_attempts=2,
+        retry_delay_seconds=0,
+    )
+
+    assert attempts == 2
+    assert (destination / "oracle_manifest.json").is_file()
+
+
 def test_timeout_retry_restarts_the_operation_and_returns_the_success():
     calls = 0
     retries = []
@@ -366,6 +520,77 @@ def test_resume_loads_a_compatible_prefix_in_dataset_order(tmp_path):
     assert [record["sample_id"] for record in records] == ["a"]
 
 
+def test_resume_allows_completed_checkpoint_to_expand_from_10_to_100(tmp_path):
+    output = tmp_path / "evaluation.json"
+    output.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "complete": True,
+                "mode": "features",
+                "split": "test",
+                "requested_samples": 1,
+                "completed_samples": 1,
+                "torch_threads": None,
+                "records": [
+                    {
+                        "sample_id": "a",
+                        "reference": "A",
+                        "prediction": "A",
+                        "latency_ms": 10,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    samples = [
+        EvaluationSample("a", "A", tmp_path / "a.npy"),
+        EvaluationSample("b", "B", tmp_path / "b.npy"),
+    ]
+
+    records = runner.load_resume_records(
+        output,
+        mode="features",
+        split="test",
+        video_sequence_mode="endpoint",
+        samples=samples,
+    )
+
+    assert [record["sample_id"] for record in records] == ["a"]
+
+
+def test_resume_rejects_expanding_an_incomplete_checkpoint(tmp_path):
+    output = tmp_path / "evaluation.json"
+    output.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "complete": False,
+                "mode": "features",
+                "split": "test",
+                "requested_samples": 1,
+                "completed_samples": 0,
+                "torch_threads": None,
+                "records": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="sample count"):
+        runner.load_resume_records(
+            output,
+            mode="features",
+            split="test",
+            video_sequence_mode="endpoint",
+            samples=[
+                EvaluationSample("a", "A", tmp_path / "a.npy"),
+                EvaluationSample("b", "B", tmp_path / "b.npy"),
+            ],
+        )
+
+
 def test_resume_rejects_incompatible_sequence_mode(tmp_path):
     output = tmp_path / "evaluation.json"
     output.write_text(
@@ -492,6 +717,70 @@ def test_cli_accepts_hand_detection_confidence(monkeypatch):
     assert runner._parse_args().hand_detection_confidence == 0.4
 
 
+def test_cli_accepts_independent_hand_presence_and_tracking_confidence(monkeypatch):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--hand-presence-confidence",
+            "0.3",
+            "--hand-tracking-confidence",
+            "0.7",
+        ],
+    )
+
+    args = runner._parse_args()
+
+    assert args.hand_presence_confidence == 0.3
+    assert args.hand_tracking_confidence == 0.7
+
+
+def test_cli_selects_isolated_holistic_canary_front_end(monkeypatch):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["runner", "--front-end", "holistic_canary"],
+    )
+
+    args = runner._parse_args()
+
+    assert args.front_end == "holistic_canary"
+    assert runner.android_variant(args.front_end) == "holisticCanaryDebug"
+
+
+def test_default_front_end_keeps_three_task_production_variant(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["runner"])
+
+    args = runner._parse_args()
+
+    assert args.front_end == "three_tasks"
+    assert runner.android_variant(args.front_end) == "threeTasksDebug"
+
+
+def test_holistic_canary_uses_variant_specific_apks_and_gradle_tasks():
+    artifacts = runner.android_artifacts("holistic_canary")
+
+    assert artifacts.gradle_tasks == (
+        "assembleHolisticCanaryDebug",
+        "assembleHolisticCanaryDebugAndroidTest",
+    )
+    assert artifacts.target_apk.as_posix().endswith(
+        "/apk/holisticCanary/debug/app-holisticCanary-debug.apk"
+    )
+    assert artifacts.test_apk.as_posix().endswith(
+        "/apk/androidTest/holisticCanary/debug/app-holisticCanary-debug-androidTest.apk"
+    )
+
+
+def test_holistic_canary_requires_same_frame_pose_and_face_schedule():
+    with pytest.raises(ValueError, match="every sampled frame"):
+        runner.validate_front_end_schedule("holistic_canary", 3, 5)
+
+    runner.validate_front_end_schedule("holistic_canary", 1, 1)
+    runner.validate_front_end_schedule("three_tasks", 3, 5)
+
+
 def test_cli_accepts_torch_thread_override(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["runner", "--torch-threads", "4"])
 
@@ -516,3 +805,22 @@ def test_video_checkpoint_records_sequence_mode(tmp_path):
 
     payload = json.loads(output.read_text(encoding="utf-8"))
     assert payload["video_sequence_mode"] == "whole_clip_aligned"
+
+
+def test_video_checkpoint_records_selected_front_end(tmp_path):
+    output = tmp_path / "evaluation.json"
+
+    runner.write_evaluation_checkpoint(
+        output=output,
+        serial="phone",
+        mode="video",
+        split="test",
+        requested_samples=1,
+        records=[{"sample_id": "sample", "error": "failed"}],
+        complete=True,
+        video_sequence_mode="whole_clip_aligned",
+        front_end="holistic_canary",
+    )
+
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert payload["front_end"] == "holistic_canary"

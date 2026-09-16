@@ -4,6 +4,9 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import cv2
+import json
+import pytest
 
 from src.common.skeleton_layouts import (
     HOLISTIC77_BODY_INDICES,
@@ -14,6 +17,49 @@ from src.common.skeleton_layouts import (
     compute_motion,
     validate_extraction_layout,
 )
+from scripts.feature_extraction.extract_skeleton_csl_daily import (
+    rebuild_timestamp_sidecar,
+    source_video_timestamps_us,
+    canonical_l0_from_video,
+)
+
+
+def test_source_pts_sidecar_is_rebuilt_from_real_video_and_bound_to_source(tmp_path):
+    video = tmp_path / "sample.avi"
+    writer = cv2.VideoWriter(
+        str(video), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (16, 16)
+    )
+    if not writer.isOpened():
+        pytest.skip("OpenCV MJPG writer unavailable")
+    for value in (0, 64, 128):
+        writer.write(np.full((16, 16, 3), value, dtype=np.uint8))
+    writer.release()
+    feature = tmp_path / "sample.npy"
+    np.save(feature, np.zeros((3, 77, 9), dtype=np.float32))
+
+    timestamps = source_video_timestamps_us(video, expected_frames=3)
+    sidecar = rebuild_timestamp_sidecar(feature, video)
+    payload = json.loads(sidecar.read_text("utf-8"))
+
+    assert len(timestamps) == 3
+    assert timestamps[0] == 0
+    assert timestamps == sorted(timestamps)
+    assert payload["frame_count"] == 3
+    assert len(payload["source_video_sha256"]) == 64
+    assert "ffprobe best_effort/source frame PTS microseconds" in payload["timestamp_precision"]
+
+
+def test_l0_from_video_owns_decode_and_rejects_caller_frame_bytes(tmp_path):
+    video = tmp_path / "sample.avi"
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (2, 2))
+    if not writer.isOpened():
+        pytest.skip("OpenCV MJPG writer unavailable")
+    writer.write(np.zeros((2, 2, 3), dtype=np.uint8))
+    writer.write(np.full((2, 2, 3), 255, dtype=np.uint8))
+    writer.release()
+    frames, protocol = canonical_l0_from_video(video)
+    assert len(frames) == 2
+    assert protocol["source_video"] == str(video.resolve())
 
 
 class Holistic77ExtractionTest(unittest.TestCase):

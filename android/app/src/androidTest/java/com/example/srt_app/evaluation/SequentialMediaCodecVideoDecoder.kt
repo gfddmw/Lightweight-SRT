@@ -7,8 +7,12 @@ import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.SystemClock
+import android.os.Trace
+import com.example.srt_app.ml.AndroidFrameInputPath
 import com.example.srt_app.ml.evaluation.VideoFrameSamplingPolicy
 import com.example.srt_app.ml.evaluation.Yuv420ToArgbConverter
+import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.framework.image.MPImage
 import java.io.File
 
 internal data class SequentialVideoDecodeResult(
@@ -18,18 +22,22 @@ internal data class SequentialVideoDecodeResult(
     val durationMs: Long,
     val sourceFps: Double?,
     val rotationDegrees: Int,
+    val stageTimings: DecodeStageTimings,
 )
 
 /** Sequential surface decoder that only materializes frames selected by presentation time. */
 internal class SequentialMediaCodecVideoDecoder(
     private val targetFps: Double,
+    private val frameInputPath: AndroidFrameInputPath,
+    private val materializeBitmapForFingerprint: Boolean = false,
     private val reportProgress: (String) -> Unit = {},
 ) {
     fun decode(
         video: File,
         onFrame: (
-            bitmap: Bitmap,
-            presentationTimeMs: Long,
+            image: MPImage,
+            fingerprintBitmap: Bitmap?,
+            presentationTimeUs: Long,
             decodedFrames: Int,
             sampledFrames: Int,
             decodeElapsedNs: Long,
@@ -40,6 +48,7 @@ internal class SequentialMediaCodecVideoDecoder(
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         var decodeElapsedNs = 0L
+        val stageTimings = DecodeStageTimingAccumulator(SystemClock::elapsedRealtimeNanos)
         try {
             reportProgress("video_decode phase=extractor_setup event=start")
             extractor.setDataSource(video.absolutePath)
@@ -100,7 +109,11 @@ internal class SequentialMediaCodecVideoDecoder(
             while (!outputComplete) {
                 if (!inputComplete) {
                     val startedAt = SystemClock.elapsedRealtimeNanos()
-                    val inputIndex = decoder.dequeueInputBuffer(CODEC_TIMEOUT_US)
+                    val inputIndex = stageTimings.measure(DecodeStage.CODEC_WAIT) {
+                        traceSection("srt.codec.input_wait") {
+                            decoder.dequeueInputBuffer(CODEC_TIMEOUT_US)
+                        }
+                    }
                     if (inputIndex >= 0) {
                         val inputBuffer = requireNotNull(decoder.getInputBuffer(inputIndex))
                         val sampleSize = extractor.readSampleData(inputBuffer, 0)
@@ -135,7 +148,11 @@ internal class SequentialMediaCodecVideoDecoder(
                 }
 
                 val outputStartedAt = SystemClock.elapsedRealtimeNanos()
-                val outputIndex = decoder.dequeueOutputBuffer(bufferInfo, CODEC_TIMEOUT_US)
+                val outputIndex = stageTimings.measure(DecodeStage.CODEC_WAIT) {
+                    traceSection("srt.codec.output_wait") {
+                        decoder.dequeueOutputBuffer(bufferInfo, CODEC_TIMEOUT_US)
+                    }
+                }
                 if (outputIndex >= 0) {
                     outputBuffersReceived += 1
                     if (outputBuffersReceived == 1) {
@@ -164,27 +181,41 @@ internal class SequentialMediaCodecVideoDecoder(
                             if (sampledFrames == 0) {
                                 reportProgress("video_decode phase=yuv_to_bitmap event=start")
                             }
-                            val bitmap = outputImage.toBitmap(width, height)
+                            val bitmap = if (
+                                frameInputPath == AndroidFrameInputPath.BITMAP_SCALAR ||
+                                materializeBitmapForFingerprint
+                            ) {
+                                outputImage.toBitmap(width, height, stageTimings)
+                            } else {
+                                null
+                            }
+                            val image = when (frameInputPath) {
+                                AndroidFrameInputPath.BITMAP_SCALAR ->
+                                    BitmapImageBuilder(requireNotNull(bitmap)).build()
+                            }
                             sampledFrames += 1
                             decodeElapsedNs += SystemClock.elapsedRealtimeNanos() - outputStartedAt
                             if (sampledFrames == 1) {
                                 reportProgress(
                                     "video_decode phase=yuv_to_bitmap event=complete " +
-                                        "bitmap_width=${bitmap.width} bitmap_height=${bitmap.height}",
+                                        "frame_input_path=${frameInputPath.name.lowercase()} " +
+                                        "width=${image.width} height=${image.height}",
                                 )
                                 reportProgress("video_decode phase=frame_callback event=start sampled_frames=1")
                             }
                             try {
                                 onFrame(
+                                    image,
                                     bitmap,
-                                    bufferInfo.presentationTimeUs / MICROSECONDS_PER_MILLISECOND,
+                                bufferInfo.presentationTimeUs,
                                     decodedFrames,
                                     sampledFrames,
                                     decodeElapsedNs,
                                     rotation,
                                 )
                             } finally {
-                                bitmap.recycle()
+                                image.close()
+                                bitmap?.recycle()
                             }
                         } finally {
                             outputImage.close()
@@ -206,6 +237,7 @@ internal class SequentialMediaCodecVideoDecoder(
                 durationMs = durationMs,
                 sourceFps = sourceFps,
                 rotationDegrees = rotation,
+                stageTimings = stageTimings.snapshot(),
             )
         } finally {
             runCatching { codec?.stop() }
@@ -214,27 +246,48 @@ internal class SequentialMediaCodecVideoDecoder(
         }
     }
 
-    private fun Image.toBitmap(width: Int, height: Int): Bitmap {
+    private fun Image.toBitmap(
+        width: Int,
+        height: Int,
+        timings: DecodeStageTimingAccumulator,
+    ): Bitmap {
         require(planes.size == YUV_PLANE_COUNT) {
             "expected three YUV planes, found ${planes.size}"
         }
         val yPlane = planes[0]
         val uPlane = planes[1]
         val vPlane = planes[2]
-        val pixels = Yuv420ToArgbConverter.convert(
-            width = width,
-            height = height,
-            y = yPlane.buffer.toByteArray(),
-            yRowStride = yPlane.rowStride,
-            yPixelStride = yPlane.pixelStride,
-            u = uPlane.buffer.toByteArray(),
-            uRowStride = uPlane.rowStride,
-            uPixelStride = uPlane.pixelStride,
-            v = vPlane.buffer.toByteArray(),
-            vRowStride = vPlane.rowStride,
-            vPixelStride = vPlane.pixelStride,
-        )
-        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+        val planeBytes = timings.measure(DecodeStage.PLANE_COPY) {
+            traceSection("srt.yuv.plane_copy") {
+                Triple(
+                    yPlane.buffer.toByteArray(),
+                    uPlane.buffer.toByteArray(),
+                    vPlane.buffer.toByteArray(),
+                )
+            }
+        }
+        val pixels = timings.measure(DecodeStage.YUV_CONVERSION) {
+            traceSection("srt.yuv.convert") {
+                Yuv420ToArgbConverter.convert(
+                    width = width,
+                    height = height,
+                    y = planeBytes.first,
+                    yRowStride = yPlane.rowStride,
+                    yPixelStride = yPlane.pixelStride,
+                    u = planeBytes.second,
+                    uRowStride = uPlane.rowStride,
+                    uPixelStride = uPlane.pixelStride,
+                    v = planeBytes.third,
+                    vRowStride = vPlane.rowStride,
+                    vPixelStride = vPlane.pixelStride,
+                )
+            }
+        }
+        return timings.measure(DecodeStage.BITMAP_ALLOCATION) {
+            traceSection("srt.bitmap.allocate") {
+                Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+            }
+        }
     }
 
     private fun java.nio.ByteBuffer.toByteArray(): ByteArray {
@@ -242,10 +295,19 @@ internal class SequentialMediaCodecVideoDecoder(
         return ByteArray(source.remaining()).also(source::get)
     }
 
+    private fun <T> traceSection(name: String, block: () -> T): T {
+        Trace.beginSection(name)
+        try {
+            return block()
+        } finally {
+            Trace.endSection()
+        }
+    }
+
     private companion object {
         const val VIDEO_MIME_PREFIX = "video/"
-        const val MICROSECONDS_PER_MILLISECOND = 1_000L
         const val CODEC_TIMEOUT_US = 10_000L
+        const val MICROSECONDS_PER_MILLISECOND = 1_000L
         const val YUV_PLANE_COUNT = 3
     }
 }

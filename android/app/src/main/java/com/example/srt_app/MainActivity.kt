@@ -3,6 +3,7 @@ package com.example.srt_app
 import android.Manifest
 import android.content.ContentValues
 import android.content.pm.PackageManager
+import android.hardware.camera2.CaptureRequest
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
@@ -10,6 +11,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.MediaStore
 import android.util.Log
+import android.util.Range
 import android.util.Size
 import android.view.MotionEvent
 import android.widget.Toast
@@ -21,6 +23,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.*
+import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
@@ -30,10 +33,14 @@ import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.srt_app.camera.SignFrameAnalyzer
+import com.example.srt_app.camera.CameraCanaryConfig
+import com.example.srt_app.camera.CameraInputFormat
+import com.example.srt_app.camera.LandmarkerTaskThread
 import com.example.srt_app.camera.CAMERA_ANALYSIS_HEIGHT
 import com.example.srt_app.camera.CAMERA_ANALYSIS_WIDTH
 import com.example.srt_app.ml.HolisticFrame
 import com.example.srt_app.ml.HolisticLandmarkerHelper
+import com.example.srt_app.ml.NormalizedPoint
 import com.example.srt_app.ml.HolisticSequenceBuffer
 import com.example.srt_app.ml.GestureEndpointDetector
 import com.example.srt_app.ml.InferenceRequest
@@ -55,22 +62,20 @@ import com.example.srt_app.utils.UserSettings
 import com.example.srt_app.utils.TokenManager
 import com.example.srt_app.data.AppDatabase
 import com.example.srt_app.data.UserRepository
-import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
 
     private lateinit var translator: LightweightTranslator
     private lateinit var frameAnalyzer: SignFrameAnalyzer
-    private lateinit var cameraExecutor: ExecutorService
+    private lateinit var landmarkerTaskThread: LandmarkerTaskThread
     private lateinit var settingsManager: SettingsManager
+    private lateinit var cameraCanaryConfig: CameraCanaryConfig
     private lateinit var userRepository: UserRepository // 确保声明
     private var holisticLandmarkerHelper: HolisticLandmarkerHelper? = null
     private var tts: TextToSpeech? = null
@@ -84,7 +89,7 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
     private var translationCandidate by mutableStateOf("")
     private var translationNotice by mutableStateOf("")
     private var isProcessing by mutableStateOf(false)
-    private var handLandmarks by mutableStateOf<HandLandmarkerResult?>(null)
+    private var handLandmarks by mutableStateOf<List<List<NormalizedPoint>>?>(null)
     private var analysisInputWidth by mutableIntStateOf(0)
     private var analysisInputHeight by mutableIntStateOf(0)
     private var analysisRotationDegrees by mutableIntStateOf(0)
@@ -132,11 +137,25 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        cameraCanaryConfig = CameraCanaryConfig.fromAdbFloatExtra(
+            intent.takeIf { it.hasExtra(EXTRA_CAMERA_ACTIVE_FPS) }
+                ?.getFloatExtra(EXTRA_CAMERA_ACTIVE_FPS, Float.NaN),
+            forceActive = intent.getBooleanExtra(EXTRA_CAMERA_FORCE_ACTIVE, false),
+            requestedDelegate = intent.getStringExtra(EXTRA_CAMERA_DELEGATE),
+            includeImageCapture = !intent.getBooleanExtra(
+                EXTRA_CAMERA_DISABLE_IMAGE_CAPTURE,
+                false,
+            ),
+            forceCamera30Fps = intent.getBooleanExtra(EXTRA_CAMERA_FORCE_30_FPS, false),
+            requestedInputFormat = intent.getStringExtra(EXTRA_CAMERA_INPUT_FORMAT),
+            requestedHandDetectionConfidence = intent
+                .takeIf { it.hasExtra(EXTRA_CAMERA_HAND_DETECTION_CONFIDENCE) }
+                ?.getFloatExtra(EXTRA_CAMERA_HAND_DETECTION_CONFIDENCE, Float.NaN),
+        )
+        landmarkerTaskThread = LandmarkerTaskThread()
         settingsManager = SettingsManager(this)
         initTTS()
         initDependencies()
-        
-        cameraExecutor = Executors.newSingleThreadExecutor()
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissionLauncher.launch(Manifest.permission.CAMERA)
@@ -170,12 +189,16 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
             }
 
             LaunchedEffect(settings?.confidenceThreshold) {
-                settings?.confidenceThreshold?.let { threshold ->
+                if (cameraCanaryConfig.handDetectionConfidenceOverride == null) {
+                    settings?.confidenceThreshold?.let { threshold ->
                     delay(500)
                     holisticLandmarkerHelper?.let { helper ->
-                        helper.handDetectionConfidence = threshold
-                        helper.setup()
+                        landmarkerTaskThread.execute {
+                            helper.handDetectionConfidence = threshold
+                            helper.setup()
+                        }
                     }
+                }
                 }
             }
 
@@ -328,22 +351,37 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
         userRepository = UserRepository(this, database.userDao(), settingsManager, tokenManager)
 
         try {
-            holisticLandmarkerHelper = HolisticLandmarkerHelper(
-                context = this,
-                listener = this,
-            )
+            holisticLandmarkerHelper = landmarkerTaskThread.call {
+                HolisticLandmarkerHelper(
+                    context = this,
+                    handDetectionConfidence = cameraCanaryConfig
+                        .handDetectionConfidenceOverride
+                        ?: CameraCanaryConfig.DEFAULT_HAND_DETECTION_CONFIDENCE,
+                    cameraActiveFramesPerSecond = cameraCanaryConfig.activeFramesPerSecond,
+                    cameraForceActive = cameraCanaryConfig.forceActive,
+                    cameraDelegate = cameraCanaryConfig.delegate,
+                    cameraImageCaptureEnabled = cameraCanaryConfig.includeImageCapture,
+                    cameraForce30Fps = cameraCanaryConfig.forceCamera30Fps,
+                    cameraInputFormat = cameraCanaryConfig.inputFormat,
+                    cameraOwnerExecutor = landmarkerTaskThread,
+                    listener = this,
+                )
+            }
         } catch (e: Exception) {
             Log.e("MainActivity", "HandLandmarker init failed", e)
         }
 
         frameAnalyzer = SignFrameAnalyzer(
             holisticLandmarkerHelper = holisticLandmarkerHelper,
+            activeFramesPerSecond = cameraCanaryConfig.activeFramesPerSecond,
+            idleFramesPerSecond = cameraCanaryConfig.idleFramesPerSecond,
+            forceActive = cameraCanaryConfig.forceActive,
         )
     }
 
     override fun onResults(resultBundle: HolisticLandmarkerHelper.ResultBundle) {
         runOnUiThread {
-            val result = resultBundle.handResult
+            val result = resultBundle.handLandmarks
             handLandmarks = result
             analysisInputWidth = resultBundle.inputWidth
             analysisInputHeight = resultBundle.inputHeight
@@ -414,7 +452,9 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                     currentState = RecognitionState.LOCKED
                     finishSequence()
                     temporalFrameResampler.reset()
-                    holisticLandmarkerHelper?.resetSequenceState()
+                    landmarkerTaskThread.execute {
+                        holisticLandmarkerHelper?.resetSequenceState()
+                    }
                 }
             } else {
                 if (currentState != RecognitionState.IDLE) {
@@ -424,7 +464,9 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                     gestureEndpointDetector.reset()
                     finishSequence()
                     temporalFrameResampler.reset()
-                    holisticLandmarkerHelper?.resetSequenceState()
+                    landmarkerTaskThread.execute {
+                        holisticLandmarkerHelper?.resetSequenceState()
+                    }
                 }
             }
         }
@@ -533,14 +575,24 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                 return@addListener
             }
             val targetRotation = previewView.display.rotation
-            val preview = Preview.Builder()
+            val cameraFrameRateRange = if (cameraCanaryConfig.forceCamera30Fps) {
+                Range(CAMERA_SOURCE_FPS, CAMERA_SOURCE_FPS)
+            } else {
+                null
+            }
+            val previewBuilder = Preview.Builder()
                 .setTargetRotation(targetRotation)
-                .build()
+            cameraFrameRateRange?.let(previewBuilder::setTargetFrameRate)
+            val preview = previewBuilder.build()
                 .also { it.surfaceProvider = previewView.surfaceProvider }
-            val capture = ImageCapture.Builder()
-                .setTargetRotation(targetRotation)
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                .build()
+            val capture = if (cameraCanaryConfig.includeImageCapture) {
+                ImageCapture.Builder()
+                    .setTargetRotation(targetRotation)
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .build()
+            } else {
+                null
+            }
             imageCapture = capture
             val resolutionSelector = ResolutionSelector.Builder()
                 .setResolutionStrategy(
@@ -550,20 +602,32 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                     )
                 )
                 .build()
-            val analysis = ImageAnalysis.Builder()
+            val analysisBuilder = ImageAnalysis.Builder()
                 .setResolutionSelector(resolutionSelector)
                 .setTargetRotation(targetRotation)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-                .build()
-                .also { it.setAnalyzer(cameraExecutor, frameAnalyzer) }
+                .setOutputImageFormat(
+                    when (cameraCanaryConfig.inputFormat) {
+                        CameraInputFormat.RGBA -> ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888
+                        CameraInputFormat.YUV -> ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888
+                    },
+                )
+            cameraFrameRateRange?.let { range ->
+                Camera2Interop.Extender(analysisBuilder).setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
+                    range,
+                )
+            }
+            val analysis = analysisBuilder.build()
+                .also { it.setAnalyzer(landmarkerTaskThread, frameAnalyzer) }
             try {
                 cameraProvider.unbindAll()
-                val useCaseGroup = UseCaseGroup.Builder()
+                val useCaseGroupBuilder = UseCaseGroup.Builder()
                     .addUseCase(preview)
-                    .addUseCase(capture)
                     .addUseCase(analysis)
                     .setViewPort(viewPort)
+                capture?.let(useCaseGroupBuilder::addUseCase)
+                val useCaseGroup = useCaseGroupBuilder
                     .build()
                 val selector = CameraSelector.Builder()
                     .requireLensFacing(lensFacing)
@@ -680,9 +744,19 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
 
     override fun onDestroy() {
         super.onDestroy()
-        cameraExecutor.shutdown()
         if (::translator.isInitialized) translator.close()
-        holisticLandmarkerHelper?.close()
+        if (::landmarkerTaskThread.isInitialized) {
+            landmarkerTaskThread.closeWith { holisticLandmarkerHelper?.close() }
+        }
         tts?.stop(); tts?.shutdown()
     }
 }
+
+private const val EXTRA_CAMERA_ACTIVE_FPS = "camera_active_fps"
+private const val EXTRA_CAMERA_FORCE_ACTIVE = "camera_force_active"
+private const val EXTRA_CAMERA_DELEGATE = "camera_delegate"
+private const val EXTRA_CAMERA_DISABLE_IMAGE_CAPTURE = "camera_disable_image_capture"
+private const val EXTRA_CAMERA_FORCE_30_FPS = "camera_force_30fps"
+private const val EXTRA_CAMERA_INPUT_FORMAT = "camera_input_format"
+private const val EXTRA_CAMERA_HAND_DETECTION_CONFIDENCE = "camera_hand_detection_confidence"
+private const val CAMERA_SOURCE_FPS = 30

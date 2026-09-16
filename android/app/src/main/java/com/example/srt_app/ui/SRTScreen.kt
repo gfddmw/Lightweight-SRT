@@ -45,12 +45,12 @@ import androidx.core.view.doOnLayout
 import com.example.srt_app.R
 import com.example.srt_app.ml.DEPLOYED_OUTPUT_LANGUAGE
 import com.example.srt_app.ml.DEPLOYED_SIGN_LANGUAGE
+import com.example.srt_app.ml.NormalizedPoint
 import com.example.srt_app.ui.theme.BrandBlueLight
 import com.example.srt_app.ui.theme.CameraScrim
 import com.example.srt_app.ui.theme.SuccessColor
 import com.example.srt_app.ui.theme.WarningColor
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
-import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 
 @Composable
 fun SRTScreen(
@@ -61,7 +61,7 @@ fun SRTScreen(
     onNavigateToProfile: () -> Unit,
     onFlipCamera: () -> Unit = {},
     showSkeleton: Boolean = true,
-    handLandmarks: HandLandmarkerResult? = null,
+    handLandmarks: List<List<NormalizedPoint>>? = null,
     analysisInputWidth: Int = 0,
     analysisInputHeight: Int = 0,
     analysisRotationDegrees: Int = 0,
@@ -74,7 +74,7 @@ fun SRTScreen(
     outputLanguage: String = DEPLOYED_OUTPUT_LANGUAGE,
     textSize: String = "AA",
 ) {
-    val hasHand = handLandmarks?.landmarks()?.isNotEmpty() == true
+    val hasHand = handLandmarks?.isNotEmpty() == true
     val uiModel = translatorUiModel(
         hasHand = hasHand,
         translation = translationResult,
@@ -313,7 +313,7 @@ fun CameraPreview(onStartCamera: (PreviewView) -> Unit) {
 
 @Composable
 fun SkeletonOverlay(
-    handLandmarks: HandLandmarkerResult,
+    handLandmarks: List<List<NormalizedPoint>>,
     inputWidth: Int,
     inputHeight: Int,
     rotationDegrees: Int,
@@ -324,13 +324,13 @@ fun SkeletonOverlay(
     mirrorHorizontally: Boolean,
 ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
-        handLandmarks.landmarks().forEach { handLandmark ->
+        handLandmarks.forEach { handLandmark ->
             HandLandmarker.HAND_CONNECTIONS.forEach { connection ->
                 val start = handLandmark[connection.start()]
                 val end = handLandmark[connection.end()]
                 val displayStart = landmarkDisplayPoint(
-                    x = start.x(),
-                    y = start.y(),
+                    x = start.x,
+                    y = start.y,
                     inputWidth = inputWidth,
                     inputHeight = inputHeight,
                     rotationDegrees = rotationDegrees,
@@ -343,8 +343,8 @@ fun SkeletonOverlay(
                     viewportHeight = size.height,
                 )
                 val displayEnd = landmarkDisplayPoint(
-                    x = end.x(),
-                    y = end.y(),
+                    x = end.x,
+                    y = end.y,
                     inputWidth = inputWidth,
                     inputHeight = inputHeight,
                     rotationDegrees = rotationDegrees,
@@ -365,8 +365,8 @@ fun SkeletonOverlay(
             }
             handLandmark.forEach { landmark ->
                 val displayPoint = landmarkDisplayPoint(
-                    x = landmark.x(),
-                    y = landmark.y(),
+                    x = landmark.x,
+                    y = landmark.y,
                     inputWidth = inputWidth,
                     inputHeight = inputHeight,
                     rotationDegrees = rotationDegrees,
