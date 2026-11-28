@@ -5,6 +5,27 @@ import org.junit.Test
 
 class TranslatorUiModelTest {
     @Test
+    fun `new recognition failure is visible while earlier translations are retained`() {
+        val model = translatorUiModel(false, "你好。", notice = "请重新表达这句")
+        assertEquals(RecognitionPhase.NoMatch, model.phase)
+        assertEquals("你好。", model.translation)
+        assertEquals(true, model.hasResult)
+    }
+
+    @Test
+    fun `generating a later sentence keeps earlier text and shows processing`() {
+        val model = translatorUiModel(false, "你好。", isGenerating = true)
+        assertEquals(RecognitionPhase.Generating, model.phase)
+        assertEquals("你好。", model.translation)
+    }
+
+    @Test
+    fun `failed sentence is visible even when earlier sentences succeeded`() {
+        val model = translatorUiModel(false, "你好。", hasFailure = true)
+        assertEquals(RecognitionPhase.TranslationError, model.phase)
+        assertEquals(true, model.hasResult)
+    }
+    @Test
     fun `shows waiting guidance when no hand is visible`() {
         val model = translatorUiModel(hasHand = false, translation = "")
 

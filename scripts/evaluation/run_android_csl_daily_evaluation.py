@@ -24,6 +24,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.deploy.csl_daily_contract import CONTRACT as DEPLOY_CONTRACT
 from scripts.evaluation.android_eval_bundle import (
     EvaluationSample,
     VIDEO_SEQUENCE_MODES,
@@ -239,20 +240,20 @@ def build_android_run_contract(
         "front_end": front_end,
         "apk_sha256": file_sha256(apk),
         "ptl_sha256": file_sha256(
-            assets / "csl_daily_holistic77_residual020_v1.ptl"
+            assets / DEPLOY_CONTRACT.output_path.name
         ),
         "vocab_sha256": file_sha256(assets / "csl_daily_gloss_vocab.txt"),
         "mediapipe_version": mediapipe_version,
         "pytorch_lite_version": _dependency_version(
             build_script, "org.pytorch:pytorch_android_lite"
         ),
-        "decoder_temperature": 1.9,
-        "decoder_blank_bias": -0.16,
-        "decoder_beam_width": 10,
-        "decoder_token_top_k": 12,
-        "decoder_blank_id": 2004,
-        "decoder_token_min_id": 4,
-        "decoder_token_max_id": 2003,
+        "decoder_temperature": DEPLOY_CONTRACT.temperature,
+        "decoder_blank_bias": DEPLOY_CONTRACT.blank_bias,
+        "decoder_beam_width": DEPLOY_CONTRACT.beam_width,
+        "decoder_token_top_k": DEPLOY_CONTRACT.token_top_k,
+        "decoder_blank_id": DEPLOY_CONTRACT.blank_id,
+        "decoder_token_min_id": DEPLOY_CONTRACT.token_min_id,
+        "decoder_token_max_id": DEPLOY_CONTRACT.token_max_id,
         "geometry": {
             "coordinate_space": "mediapipe_normalized",
             "channels": 3,

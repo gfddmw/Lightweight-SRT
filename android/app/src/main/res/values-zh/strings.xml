@@ -1,7 +1,52 @@
 <resources>
+    <string name="motion_transcript_title">此刻的对话</string>
+    <string name="motion_start_title">让每一句，都被听见</string>
+    <string name="motion_settings_title">让表达，更自然</string>
+    <string name="motion_settings_subtitle">选择适合你的中文句子生成方式。</string>
+    <string name="motion_offline_caption">本机处理 · 无需联网</string>
+    <string name="motion_online_caption">连接你选择的语言模型</string>
+    <string name="motion_mode_heading">句子生成方式</string>
+    <string name="sentence_ambiguous_recognition">识别中的数字、人称或时间不确定，请重新表达这句。</string>
+    <string name="sentence_unsafe_translation">译文未能保留关键信息，请重新表达这句。</string>
+    <string name="sentence_mode_offline">本机离线</string>
+    <string name="sentence_mode_online">在线服务</string>
+    <string name="sentence_offline_description">内置的手语转中文专用小模型直接在本机生成句子，无需密钥，也不上传内容。识别漏词或错词仍可能影响译文。</string>
+    <string name="sentence_local_unavailable">离线模型加载失败，请重新安装包含完整模型的安装包。</string>
+    <string name="sentence_local_error">离线模型未生成完整句子，请换一种表达重试。</string>
+    <string name="sentence_input_too_long">当前句子超过离线模型长度限制，请分成较短的句子表达。</string>
+    <string name="sentence_settings">中文句子生成</string>
+    <string name="sentence_settings_hint">使用本机离线模型，或配置在线服务</string>
+    <string name="sentence_privacy">每句识别结束后，会将识别词序列及最多两句前文发送给你配置的模型，生成自然中文。摄像头画面和视频留在本机。调用可能产生服务商费用，密钥在本机加密保存。</string>
+    <string name="sentence_endpoint">完整接口地址</string>
+    <string name="sentence_endpoint_hint">填写兼容对话补全协议的安全接口地址。</string>
+    <string name="sentence_model">模型名称</string>
+    <string name="sentence_api_key">接口密钥</string>
+    <string name="sentence_api_key_hint">仅在线模式需要密钥；选择“本机离线”即可使用内置小模型。</string>
+    <string name="sentence_provider_hint">默认使用北京地域的通义千问服务，密钥需与接口地域一致。也可填写其他兼容服务的地址和模型。保存后回到翻译页，可重试此前失败的句子。</string>
+    <string name="sentence_invalid_config">请填写有效的安全接口地址、模型名称和密钥。</string>
+    <string name="sentence_save_failed">配置保存失败，请重试。</string>
+    <string name="sentence_transcript">连续中文译文</string>
+    <string name="sentence_copy">复制译文</string>
+    <string name="sentence_clear">清空对话</string>
+    <string name="sentence_processing">正在处理句子</string>
+    <string name="sentence_needs_retry">有句子需要重试</string>
+    <string name="sentence_configure_first">请先配置接口密钥，再生成中文句子。</string>
+    <string name="sentence_placeholder">开始表达一句手语，停顿或点击“完成这句”后，译文会逐句追加到这里。</string>
+    <string name="sentence_queued">第 %1$d 句 · 等待生成</string>
+    <string name="sentence_generating">第 %1$d 句 · 正在生成中文…</string>
+    <string name="sentence_failed_number">第 %1$d 句 · %2$s</string>
+    <string name="sentence_finish">完成这句</string>
+    <string name="sentence_retry">重试失败句子</string>
+    <string name="sentence_auth_error">密钥验证失败，请在设置中检查密钥和地域。</string>
+    <string name="sentence_rate_limited">服务请求过于频繁，请稍后重试。</string>
+    <string name="sentence_timeout">生成超时，可点击重试。</string>
+    <string name="sentence_invalid_response">模型未返回完整中文句子，可点击重试。</string>
+    <string name="sentence_server_error">服务暂时无法处理请求，请检查地址和模型后重试。</string>
+    <string name="sentence_queue_full">待处理句子较多，本句已保留，可稍后重试。</string>
+    <string name="sentence_network_error">连接失败，请检查网络后重试。</string>
     <string name="app_name">手语翻译器</string>
-    
-    <!-- SRTScreen -->
+
+    <!-- 主界面 -->
     <string name="sign_tracking_active">追踪中</string>
     <string name="confidence">置信度</string>
     <string name="live_translation">实时翻译</string>
@@ -37,46 +82,46 @@
     <string name="capture_photo">拍摄照片</string>
     <string name="open_settings">打开设置</string>
 
-    <!-- SettingsScreen -->
+    <!-- 设置页 -->
     <string name="settings_title">设置</string>
     <string name="back">返回</string>
     <string name="cancel">取消</string>
     <string name="ok">确定</string>
-    
+
     <string name="header_general">常规</string>
     <string name="app_language">应用语言</string>
-    
+
     <string name="header_recognition">识别</string>
     <string name="sign_language_standard">手语标准</string>
     <string name="output_language">输出语言</string>
-    
+
     <string name="header_visuals">视觉与性能</string>
     <string name="show_skeleton_overlay">显示骨骼图层</string>
     <string name="show_skeleton_subtitle">在相机上实时绘制手部关键点</string>
     <string name="confidence_threshold">手部检出置信度</string>
     <string name="confidence_subtitle">检测所需的最小概率</string>
-    
+
     <string name="header_about">关于</string>
     <string name="version">版本</string>
-    
-    <!-- Languages & Standards -->
+
+    <!-- 语言与标准 -->
     <string name="lang_english">英语</string>
     <string name="lang_chinese">中文</string>
     <string name="lang_spanish">西班牙语</string>
     <string name="lang_french">法语</string>
     <string name="lang_simplified_chinese">简体中文</string>
-    
-    <string name="std_asl">ASL (美式手语)</string>
-    <string name="std_csl">CSL (中国手语)</string>
-    <string name="std_bsl">BSL (英式手语)</string>
-    <string name="std_isl">ISL (国际手语)</string>
-    
-    <!-- Toasts -->
-    <string name="camera_permission_denied">需要相机权限以进行手语识别</string>
-    <string name="photo_save_success">照片保存成功: %s</string>
-    <string name="photo_save_failed">照片保存失败: %s</string>
 
-    <!-- SettingsScreen New -->
+    <string name="std_asl">美式手语</string>
+    <string name="std_csl">中国手语</string>
+    <string name="std_bsl">英式手语</string>
+    <string name="std_isl">国际手语</string>
+
+    <!-- 提示语 -->
+    <string name="camera_permission_denied">需要相机权限以进行手语识别</string>
+    <string name="photo_save_success">照片保存成功：%s</string>
+    <string name="photo_save_failed">照片保存失败：%s</string>
+
+    <!-- 设置分组 -->
     <string name="save">保存</string>
     <string name="header_camera_tracking">相机与追踪</string>
     <string name="sensitivity">灵敏度</string>
@@ -84,33 +129,33 @@
     <string name="skeletal_color">骨骼图层颜色</string>
     <string name="skeletal_color_subtitle">手部追踪实时视觉反馈</string>
     <string name="auto_focus">自动对焦</string>
-    
+
     <string name="header_translation">翻译设置</string>
     <string name="default_language">默认语言</string>
     <string name="text_size">文本大小</string>
     <string name="display_duration">显示时长</string>
     <string name="display_duration_subtitle">文字在屏幕上的停留时间</string>
-    
+
     <string name="header_notifications">通知</string>
     <string name="flash_on_translation">翻译时闪烁</string>
     <string name="vibration">震动反馈</string>
-    
+
     <string name="header_about_help">关于与帮助</string>
     <string name="user_guide">用户指南</string>
     <string name="reset_settings">重置所有设置</string>
     <string name="user_guide_title">如何使用手语翻译器</string>
-    <string name="user_guide_body">请让双手保持在相机画面内，手势稳定后等待识别结果。翻译结果会显示并朗读，也可以使用底部输入框快速文字回复。</string>
+    <string name="user_guide_body">默认使用内置小模型在本机生成句子，无需配置密钥。双手保持在画面内，表达完整的一句手语；停顿、放下双手或点击“完成这句”后生成中文。继续表达时，译文会逐句追加并朗读，直到手动清空。失败的句子可重试，也可点击复制按钮复制已完成的译文。如需在线服务，可在译文面板设置中切换。</string>
     <string name="reset_settings_title">重置设置？</string>
     <string name="reset_settings_desc">这会将语言、追踪、文本、显示时长、闪光和震动偏好恢复为默认值。</string>
     <string name="reset">重置</string>
-    
+
     <string name="pro_tracking_title">专业追踪</string>
     <string name="pro_tracking_desc">解锁双手追踪和多方言支持。</string>
     <string name="upgrade_now">立即升级</string>
     <string name="upgrade_title">专业追踪</string>
     <string name="upgrade_desc">升级入口已接通。当前版本尚未配置支付流程，因此这里会展示专业版能力说明，而不会进入结账。</string>
 
-    <!-- Profile Screen -->
+    <!-- 个人中心 -->
     <string name="elite_interpreter">高级翻译官</string>
     <string name="joined_date">2023年10月加入</string>
     <string name="total_translations">累计翻译</string>
@@ -120,14 +165,14 @@
     <string name="security">账户安全</string>
     <string name="privacy_policy">隐私政策</string>
     <string name="logout">退出登录</string>
-    <string name="subscription_title">Lumina 专业版方案</string>
+    <string name="subscription_title">专业版方案</string>
     <string name="subscription_desc">享受无限离线翻译、自定义手部追踪模型及多语言支持。</string>
     <string name="manage_subscription">管理订阅</string>
 
     <string name="header_achievements">成就</string>
     <string name="header_performance">表现指标</string>
     <string name="header_legal">法律与安全</string>
-    
+
     <string name="badge_streak">连胜</string>
     <string name="badge_expert">专家</string>
     <string name="badge_helper">助手</string>
@@ -137,14 +182,14 @@
     <string name="badge_sent">发送 %s+</string>
     <string name="badge_delay">延迟 &lt; %s</string>
 
-    <!-- History Screen -->
+    <!-- 历史记录 -->
     <string name="search_translations">搜索翻译记录...</string>
     <string name="recent_translations">最近翻译记录</string>
     <string name="clear_all">清空全部</string>
     <string name="confidence_score">置信度分数</string>
     <string name="precision">准确率</string>
 
-    <!-- Auth Screens -->
+    <!-- 登录注册 -->
     <string name="auth_system">登录后可跨设备同步设置和翻译记录。</string>
     <string name="email_address">电子邮箱地址</string>
     <string name="password">密码</string>
@@ -171,7 +216,27 @@
     <string name="save_changes">保存更改</string>
     <string name="profile_updated">资料已更新！</string>
     <string name="profile_updated_avatar">资料与头像已更新！</string>
-    <string name="upload_failed">上传失败: %s</string>
+    <string name="upload_failed">上传失败：%s</string>
     <string name="forgot_password">忘记密码？</string>
     <string name="forgot_password_hint">密码重置说明已发送到你的邮箱。</string>
+
+    <!-- 界面增强文案 -->
+    <string name="panel_expand">展开对话面板</string>
+    <string name="panel_collapse">收起对话面板</string>
+    <string name="sentence_copied">已复制</string>
+    <string name="logout_confirm_title">确认退出登录？</string>
+    <string name="logout_confirm_desc">退出后将切换为访客模式，云端个人资料不会丢失。</string>
+    <string name="text_size_preview_sample">你好，很高兴认识你。</string>
+    <string name="resend_in_seconds">%1$d秒</string>
+    <string name="mode_badge_offline">离线模式</string>
+    <string name="mode_badge_online">在线模式</string>
+    <string name="settings_auto_saved">修改将自动保存</string>
+    <string name="show_api_key">显示密钥</string>
+    <string name="hide_api_key">隐藏密钥</string>
+    <string name="show_password">显示密码</string>
+    <string name="hide_password">隐藏密码</string>
+    <string name="role_new_user">新用户</string>
+    <string name="text_size_small">小</string>
+    <string name="text_size_medium">标准</string>
+    <string name="text_size_large">大</string>
 </resources>

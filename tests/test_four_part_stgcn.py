@@ -185,6 +185,38 @@ class FourPartEncoderTest(unittest.TestCase):
         )
         torch.testing.assert_close(output, expected)
 
+    def test_body_and_face_scales_control_independent_corrections(self):
+        stream = FourPartMultiStreamSTGCN(
+            num_class=5,
+            in_channels=3,
+            hand_channel_cfg=[4] * 10,
+            auxiliary_channel_cfg=[4] * 10,
+        ).joint_net.eval()
+        inputs = torch.randn(1, 3, 8, 77, 1)
+        with torch.no_grad():
+            stream.residual_gates.copy_(torch.tensor([0.4, -0.3]))
+            parts = stream.forward_part_features(inputs, return_sequence=True)
+            hand_anchor = 0.5 * (
+                parts["left_hand"] + parts["right_hand"]
+            )
+            gates = torch.tanh(stream.residual_gates)
+
+            stream.body_scale = 0.0
+            stream.face_scale = 1.0
+            face_only = stream.fuse_part_features(parts)
+            stream.body_scale = 1.0
+            stream.face_scale = 0.0
+            body_only = stream.fuse_part_features(parts)
+
+        torch.testing.assert_close(
+            face_only,
+            hand_anchor + gates[1] * parts["face"],
+        )
+        torch.testing.assert_close(
+            body_only,
+            hand_anchor + gates[0] * parts["body"],
+        )
+
     def test_encoder_rejects_hand42_input(self):
         tiny_channels = [2] * 10
         encoder = FourPartMultiStreamSTGCN(

@@ -1,5 +1,6 @@
 package com.example.srt_app.ml
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,5 +36,40 @@ class GestureEndpointDetectorTest {
         detector.reset()
 
         assertFalse(detector.update(timestampMs = 2_000L, motion = 0.01f, bufferedFrames = 32))
+    }
+
+    @Test
+    fun `unified evaluator emits speculate then finalize across stillness to hand drop`() {
+        val unified = GestureEndpointDetector(
+            motionThreshold = 0.28f,
+            stableDurationMs = 400L,
+            minimumBufferedFrames = 32,
+            speculativeDurationMs = 150L,
+        )
+        // Hands slow down in frame
+        assertEquals(EndpointSignal.NONE, unified.evaluate(1_000L, motion = 0.10f, bufferedFrames = 40, handsPresent = true))
+        // 150ms later -> speculate fires once
+        assertEquals(EndpointSignal.SPECULATE, unified.evaluate(1_150L, motion = 0.08f, bufferedFrames = 42, handsPresent = true))
+        assertEquals(EndpointSignal.NONE, unified.evaluate(1_250L, motion = 0.05f, bufferedFrames = 44, handsPresent = true))
+        // Hands drop out of frame -> continues on the SAME clock (no 800ms reset!)
+        assertEquals(EndpointSignal.FINALIZE, unified.evaluate(1_400L, motion = 0.0f, bufferedFrames = 44, handsPresent = false))
+        assertEquals(EndpointSignal.NONE, unified.evaluate(1_600L, motion = 0.0f, bufferedFrames = 44, handsPresent = false))
+    }
+
+    @Test
+    fun `resumed motion resets speculation so a second pause can speculate again`() {
+        val unified = GestureEndpointDetector(
+            motionThreshold = 0.28f,
+            stableDurationMs = 400L,
+            minimumBufferedFrames = 32,
+            speculativeDurationMs = 150L,
+        )
+        assertEquals(EndpointSignal.NONE, unified.evaluate(1_000L, motion = 0.10f, bufferedFrames = 40, handsPresent = true))
+        assertEquals(EndpointSignal.SPECULATE, unified.evaluate(1_160L, motion = 0.10f, bufferedFrames = 42, handsPresent = true))
+        // User keeps signing -> timer resets
+        assertEquals(EndpointSignal.NONE, unified.evaluate(1_250L, motion = 0.90f, bufferedFrames = 45, handsPresent = true))
+        assertEquals(EndpointSignal.NONE, unified.evaluate(1_400L, motion = 0.10f, bufferedFrames = 50, handsPresent = true))
+        assertEquals(EndpointSignal.SPECULATE, unified.evaluate(1_550L, motion = 0.05f, bufferedFrames = 52, handsPresent = true))
+        assertEquals(EndpointSignal.FINALIZE, unified.evaluate(1_800L, motion = 0.05f, bufferedFrames = 56, handsPresent = true))
     }
 }

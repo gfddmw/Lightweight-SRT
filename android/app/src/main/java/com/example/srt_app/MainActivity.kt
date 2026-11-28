@@ -28,10 +28,26 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import com.example.srt_app.ui.SrtMotion
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.srt_app.camera.SignFrameAnalyzer
 import com.example.srt_app.camera.CameraCanaryConfig
 import com.example.srt_app.camera.CameraInputFormat
@@ -42,15 +58,16 @@ import com.example.srt_app.ml.HolisticFrame
 import com.example.srt_app.ml.HolisticLandmarkerHelper
 import com.example.srt_app.ml.NormalizedPoint
 import com.example.srt_app.ml.HolisticSequenceBuffer
+import com.example.srt_app.ml.EndpointSignal
 import com.example.srt_app.ml.GestureEndpointDetector
-import com.example.srt_app.ml.InferenceRequest
-import com.example.srt_app.ml.InferenceRequestScheduler
-import com.example.srt_app.ml.LightweightTranslator
-import com.example.srt_app.ml.StableTranslationPrefix
 import com.example.srt_app.ml.TemporalFrameResampler
-import com.example.srt_app.ml.TranslationPresentationPolicy
+import com.example.srt_app.ml.SentenceStatus
+import com.example.srt_app.ml.SentenceTranslationConfig
+import com.example.srt_app.ml.SentenceGenerationMode
 import com.example.srt_app.ui.SRTScreen
 import com.example.srt_app.ui.SettingsScreen
+import com.example.srt_app.ui.SentenceSettingsScreen
+import com.example.srt_app.ui.viewmodel.SentenceTranslationViewModel
 import com.example.srt_app.ui.LoginScreen
 import com.example.srt_app.ui.ProfileScreen
 import com.example.srt_app.ui.EditProfileScreen
@@ -71,7 +88,6 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
 
-    private lateinit var translator: LightweightTranslator
     private lateinit var frameAnalyzer: SignFrameAnalyzer
     private lateinit var landmarkerTaskThread: LandmarkerTaskThread
     private lateinit var settingsManager: SettingsManager
@@ -79,16 +95,13 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
     private lateinit var userRepository: UserRepository // 确保声明
     private var holisticLandmarkerHelper: HolisticLandmarkerHelper? = null
     private var tts: TextToSpeech? = null
+    private lateinit var sentenceViewModel: SentenceTranslationViewModel
 
     private var imageCapture: ImageCapture? = null
     private var lastPreviewView: PreviewView? = null
     private var activeCamera: Camera? = null
 
     // UI States
-    private var translationResult by mutableStateOf("")
-    private var translationCandidate by mutableStateOf("")
-    private var translationNotice by mutableStateOf("")
-    private var isProcessing by mutableStateOf(false)
     private var handLandmarks by mutableStateOf<List<List<NormalizedPoint>>?>(null)
     private var analysisInputWidth by mutableIntStateOf(0)
     private var analysisInputHeight by mutableIntStateOf(0)
@@ -97,12 +110,15 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
     private var analysisCropTop by mutableIntStateOf(0)
     private var analysisCropRight by mutableIntStateOf(0)
     private var analysisCropBottom by mutableIntStateOf(0)
-    private val translationPresentationPolicy = TranslationPresentationPolicy()
-    private val stableTranslationPrefix = StableTranslationPrefix()
     private val temporalFrameResampler = TemporalFrameResampler()
-    private val gestureEndpointDetector = GestureEndpointDetector()
-    private val inferenceRequestScheduler = InferenceRequestScheduler()
-    private var lastProvisionalResult: LightweightTranslator.TranslationResult? = null
+    private val gestureEndpointDetector = GestureEndpointDetector(
+        motionThreshold = HAND_SPEED_PER_SEC_THRESHOLD,
+        stableDurationMs = UNIFIED_ENDPOINT_MS,
+        minimumBufferedFrames = 32,
+        speculativeDurationMs = SPECULATIVE_PREFETCH_MS,
+    )
+    private var canFinishSentence by mutableStateOf(false)
+    private var acceptingCameraResults = false
 
     // Camera States
     private var lensFacing by mutableStateOf(CameraSelector.LENS_FACING_BACK)
@@ -110,15 +126,12 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
     // Navigation States
     private var currentScreen by mutableStateOf("home")
 
-    private var lastSpokenWord = ""
-    private var lastWristPosition: android.graphics.PointF? = null
+    private var lastHandJoints: FloatArray? = null
+    private var lastHandTimestampMs: Long? = null
     private var handMovingVelocity = 0f
-    private val STABILITY_THRESHOLD = 0.02f
-    private val RECOGNITION_COOLDOWN = 1500L
-    private var lastSpeakTime = 0L
+    private var currentUtteranceId = 0L
     private var autoFocusEnabled = true
     private var vibrationEnabled = true
-    private var displayDurationMillis = 5000L
     
     private enum class RecognitionState { IDLE, DETECTING, STABLE, LOCKED }
     private var currentState = RecognitionState.IDLE
@@ -154,8 +167,17 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
         )
         landmarkerTaskThread = LandmarkerTaskThread()
         settingsManager = SettingsManager(this)
+        sentenceViewModel = ViewModelProvider(this)[SentenceTranslationViewModel::class.java]
         initTTS()
         initDependencies()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                sentenceViewModel.announcements.collect { sentence ->
+                    speak(sentence)
+                    performTranslationFeedback()
+                }
+            }
+        }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissionLauncher.launch(Manifest.permission.CAMERA)
@@ -165,9 +187,16 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
             Log.e("!!!_DEBUG_!!!", ">>> [APP_START] setContent is executing!")
             val scope = rememberCoroutineScope()
             val settings = settingsManager.settingsFlow.collectAsState(initial = null).value
+            val sentenceEntries by sentenceViewModel.controller.state.collectAsState()
+            val sentenceConfig by sentenceViewModel.config.collectAsState()
+            val sentenceMode by sentenceViewModel.mode.collectAsState()
+            val isDecoding by sentenceViewModel.isDecoding.collectAsState()
+            val recognitionFailed by sentenceViewModel.recognitionFailed.collectAsState()
+            val liveGloss by sentenceViewModel.liveGloss.collectAsState()
             val navigator = remember { ScreenNavigator(start = currentScreen) }
 
             fun navigateTo(destination: String) {
+                if (currentScreen == "home" && destination != "home") finishCurrentSentence()
                 currentScreen = navigator.navigateTo(destination)
             }
 
@@ -215,22 +244,43 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                 lastPreviewView?.let { configureAutoFocus(it) }
             }
 
-            LaunchedEffect(settings?.displayDuration) {
-                displayDurationMillis = durationToMillis(settings?.displayDuration ?: "5s")
-            }
-
             LaunchedEffect(settings?.vibration) {
                 vibrationEnabled = settings?.vibration ?: true
             }
 
-            SRTAppTheme {
+            val isDarkTheme = isSystemInDarkTheme()
+            val view = LocalView.current
+            SideEffect {
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = if (currentScreen == "home") false else !isDarkTheme
+                controller.isAppearanceLightNavigationBars = !isDarkTheme
+            }
+
+            SRTAppTheme(darkTheme = isDarkTheme) {
                 if (settings != null) {
-                    when (currentScreen) {
+                    AnimatedContent(
+                        targetState = currentScreen,
+                        transitionSpec = {
+                            val isTabSwitch =
+                                (initialState == "home" && targetState == "profile") ||
+                                    (initialState == "profile" && targetState == "home")
+                            if (isTabSwitch) {
+                                (fadeIn(tween(200)) + scaleIn(initialScale = 0.98f, animationSpec = SrtMotion.SpatialSpring)) togetherWith
+                                    (fadeOut(tween(140)) + scaleOut(targetScale = 0.985f, animationSpec = tween(140)))
+                            } else {
+                                (fadeIn(tween(220)) + slideInHorizontally(tween(260)) { it / 8 } + scaleIn(initialScale = 0.97f, animationSpec = SrtMotion.SpatialSpring)) togetherWith
+                                    (fadeOut(tween(150)) + slideOutHorizontally(tween(200)) { -it / 14 })
+                            }
+                        },
+                        label = "screen-transition",
+                    ) { screen ->
+                    when (screen) {
                         "home" -> {
                             SRTScreen(
-                                translationResult = translationResult,
-                                translationCandidate = translationCandidate,
-                                translationNotice = translationNotice,
+                                translationResult = sentenceEntries.filter { it.status == SentenceStatus.Complete }
+                                    .joinToString("\n") { it.text },
+                                translationCandidate = liveGloss,
+                                translationNotice = if (recognitionFailed) getString(R.string.no_translation_result) else "",
                                 onStartCamera = { previewView ->
                                     lastPreviewView = previewView
                                     startCamera(previewView)
@@ -249,7 +299,16 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                                 isFrontCamera = lensFacing == CameraSelector.LENS_FACING_FRONT,
                                 signLanguage = settings.signLanguageStandard,
                                 outputLanguage = settings.outputLanguage,
-                                textSize = settings.textSize
+                                textSize = settings.textSize,
+                                sentenceEntries = sentenceEntries,
+                                sentenceConfigured = sentenceMode == SentenceGenerationMode.Offline || sentenceConfig.validationFailure() == null,
+                                canFinishSentence = canFinishSentence,
+                                isDecoding = isDecoding,
+                                onFinishSentence = { finishCurrentSentence() },
+                                onRetrySentences = { sentenceViewModel.controller.retryFailed() },
+                                onClearConversation = { clearConversation() },
+                                onConfigureSentences = { navigateTo("sentence_settings") },
+                                sentenceMode = sentenceMode,
                             )
                         }
                         "settings" -> {
@@ -270,6 +329,7 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                             )
                             SettingsScreen(
                                 onBack = { navigateBack(settingsBackDestination()) },
+                                onConfigureSentences = { navigateTo("sentence_settings") },
                                 onNavigateToProfile = { resetNavigation("profile") },
                                 initialSettings = initialUserSettings,
                                 onSave = { updated ->
@@ -284,7 +344,7 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                                         settingsManager.updateDisplayDuration(updated.displayDuration)
                                         settingsManager.updateFlashOnTranslation(updated.flashOnTranslation)
                                         settingsManager.updateVibration(updated.vibration)
-                                        navigateBack(settingsBackDestination())
+                                        // Settings auto-save in place without leaving the screen.
                                     }
                                 },
                                 onReset = {
@@ -324,7 +384,20 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                                 userRole = if (profile.expertLevel > 0) "Elite Interpreter" else "New User",
                                 avatarUrl = profile.avatarUrl, // 传递头像 URL
                                 totalTranslations = profile.totalTranslations,
-                                accuracy = profile.accuracy
+                                accuracy = profile.accuracy,
+                                onNavigateToSentenceSettings = { navigateTo("sentence_settings") },
+                                sentenceMode = sentenceMode,
+                            )
+                        }
+                        "sentence_settings" -> {
+                            SentenceSettingsScreen(
+                                initialConfig = sentenceConfig,
+                                initialMode = sentenceMode,
+                                onBack = { navigateBack() },
+                                onSave = { config: SentenceTranslationConfig, mode: SentenceGenerationMode ->
+                                    sentenceViewModel.save(config, mode)
+                                    navigateBack()
+                                },
                             )
                         }
                         "edit_profile" -> {
@@ -334,17 +407,13 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                             )
                         }
                     }
+                    }
                 }
             }
         }
     }
 
     private fun initDependencies() {
-        translator = LightweightTranslator(this)
-        lifecycleScope.launch(Dispatchers.IO) {
-            translator.initialize()
-        }
-
         // 按顺序初始化
         val database = AppDatabase.getDatabase(this)
         val tokenManager = TokenManager(this)
@@ -381,6 +450,7 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
 
     override fun onResults(resultBundle: HolisticLandmarkerHelper.ResultBundle) {
         runOnUiThread {
+            if (!acceptingCameraResults || currentScreen != "home") return@runOnUiThread
             val result = resultBundle.handLandmarks
             handLandmarks = result
             analysisInputWidth = resultBundle.inputWidth
@@ -391,81 +461,117 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
             analysisCropRight = resultBundle.cropRight
             analysisCropBottom = resultBundle.cropBottom
 
-            val trackingWrist = resultBundle.trackingWrist
-            if (resultBundle.frame.hasHands && trackingWrist != null) {
-                val currentWristPos = android.graphics.PointF(
-                    trackingWrist.x,
-                    trackingWrist.y,
+            val hasHands = resultBundle.frame.hasHands
+            if (hasHands) {
+                handMovingVelocity = computeHandSpeedPerSecond(
+                    currentJoints = resultBundle.frame.joints,
+                    previousJoints = lastHandJoints,
+                    dtMs = lastHandTimestampMs?.let { resultBundle.timestampMs - it } ?: 0L,
                 )
-
-                lastWristPosition?.let { lastPos ->
-                    val dx = currentWristPos.x - lastPos.x
-                    val dy = currentWristPos.y - lastPos.y
-                    handMovingVelocity = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
-                } ?: run { handMovingVelocity = 0f }
-                lastWristPosition = currentWristPos
+                lastHandJoints = resultBundle.frame.joints.copyOf()
+                lastHandTimestampMs = resultBundle.timestampMs
 
                 if (currentState == RecognitionState.IDLE) {
                     currentState = RecognitionState.DETECTING
+                    currentUtteranceId += 1L
                     temporalFrameResampler.reset()
                     sequenceBuffer.clear()
                     gestureEndpointDetector.reset()
-                    stableTranslationPrefix.reset()
-                    translationResult = ""
-                    translationCandidate = ""
-                    translationNotice = ""
-                    lastProvisionalResult = null
-                    inferenceRequestScheduler.clearPending()
+                    sentenceViewModel.clearRecognitionNotice()
+                    sentenceViewModel.clearLivePreview()
                 }
 
                 if (currentState == RecognitionState.LOCKED) {
-                    if (handMovingVelocity < STABILITY_THRESHOLD) {
+                    if (handMovingVelocity < HAND_SPEED_PER_SEC_THRESHOLD) {
                         return@runOnUiThread
                     }
                     currentState = RecognitionState.DETECTING
+                    currentUtteranceId += 1L
                     temporalFrameResampler.reset()
                     sequenceBuffer.clear()
                     gestureEndpointDetector.reset()
-                    stableTranslationPrefix.reset()
-                    translationResult = ""
-                    translationCandidate = ""
-                    translationNotice = ""
+                    sentenceViewModel.clearRecognitionNotice()
+                    sentenceViewModel.clearLivePreview()
                 }
 
-                if (handMovingVelocity < STABILITY_THRESHOLD) {
+                if (handMovingVelocity < HAND_SPEED_PER_SEC_THRESHOLD) {
                     if (currentState == RecognitionState.DETECTING) currentState = RecognitionState.STABLE
                 } else {
-                    if (currentState == RecognitionState.STABLE) currentState = RecognitionState.DETECTING
+                    if (currentState == RecognitionState.STABLE) {
+                        currentState = RecognitionState.DETECTING
+                        sentenceViewModel.cancelSpeculative(currentUtteranceId)
+                    }
                 }
 
                 processHolisticFrame(
                     frame = resultBundle.frame,
                     timestampMs = resultBundle.timestampMs,
                 )
-                if (
-                    gestureEndpointDetector.update(
-                        timestampMs = resultBundle.timestampMs,
-                        motion = handMovingVelocity,
-                        bufferedFrames = sequenceBuffer.size,
+
+                // Soft-cap ultra-long continuous signing so inference latency never grows unbounded.
+                if (sequenceBuffer.hasReachedCap(SOFT_CAP_FRAMES)) {
+                    val stableAt = gestureEndpointDetector.stableStartMs
+                    finishSequence(stableAt)
+                    currentUtteranceId += 1L
+                    temporalFrameResampler.reset()
+                    gestureEndpointDetector.reset()
+                    return@runOnUiThread
+                }
+            } else if (currentState == RecognitionState.IDLE || currentState == RecognitionState.LOCKED) {
+                if (currentState == RecognitionState.LOCKED) {
+                    currentState = RecognitionState.IDLE
+                    lastHandJoints = null
+                    lastHandTimestampMs = null
+                    handMovingVelocity = 0f
+                }
+                return@runOnUiThread
+            } else {
+                handMovingVelocity = 0f
+            }
+
+            when (
+                gestureEndpointDetector.evaluate(
+                    timestampMs = resultBundle.timestampMs,
+                    motion = handMovingVelocity,
+                    bufferedFrames = sequenceBuffer.size,
+                    handsPresent = hasHands,
+                )
+            ) {
+                EndpointSignal.SPECULATE -> {
+                    sentenceViewModel.prefetchSpeculative(
+                        utteranceId = currentUtteranceId,
+                        input = sequenceBuffer.snapshotChannelFirst(),
                     )
-                ) {
-                    currentState = RecognitionState.LOCKED
-                    finishSequence()
+                }
+                EndpointSignal.FINALIZE -> {
+                    val stableAt = gestureEndpointDetector.stableStartMs
+                    currentState = if (hasHands) RecognitionState.LOCKED else RecognitionState.IDLE
+                    if (!hasHands) {
+                        lastHandJoints = null
+                        lastHandTimestampMs = null
+                        handMovingVelocity = 0f
+                    }
+                    gestureEndpointDetector.reset()
+                    finishSequence(stableAt)
                     temporalFrameResampler.reset()
                     landmarkerTaskThread.execute {
                         holisticLandmarkerHelper?.resetSequenceState()
                     }
                 }
-            } else {
-                if (currentState != RecognitionState.IDLE) {
-                    currentState = RecognitionState.IDLE
-                    lastWristPosition = null
-                    handMovingVelocity = 0f
-                    gestureEndpointDetector.reset()
-                    finishSequence()
-                    temporalFrameResampler.reset()
-                    landmarkerTaskThread.execute {
-                        holisticLandmarkerHelper?.resetSequenceState()
+                EndpointSignal.NONE -> {
+                    val stableAt = gestureEndpointDetector.stableStartMs
+                    if (!hasHands && sequenceBuffer.size < 32 && stableAt != null &&
+                        resultBundle.timestampMs - stableAt >= UNIFIED_ENDPOINT_MS
+                    ) {
+                        currentState = RecognitionState.IDLE
+                        sequenceBuffer.clear()
+                        temporalFrameResampler.reset()
+                        gestureEndpointDetector.reset()
+                        lastHandJoints = null
+                        lastHandTimestampMs = null
+                        handMovingVelocity = 0f
+                        canFinishSentence = false
+                        sentenceViewModel.clearLivePreview()
                     }
                 }
             }
@@ -477,92 +583,50 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
     }
 
     private fun processHolisticFrame(frame: HolisticFrame, timestampMs: Long) {
-        var scheduledInput: FloatArray? = null
+        var shouldPreview = false
         temporalFrameResampler.add(timestampMs, frame.joints).forEach { resampledFrame ->
-            if (sequenceBuffer.add(resampledFrame)) {
-                scheduledInput = sequenceBuffer.snapshotChannelFirst()
-            }
+            if (sequenceBuffer.add(resampledFrame)) shouldPreview = true
         }
-        scheduledInput?.let { scheduleTranslation(it, isFinal = false) }
-    }
-
-    private fun scheduleTranslation(input: FloatArray, isFinal: Boolean) {
-        val request = inferenceRequestScheduler.submit(input, isFinal)
-        isProcessing = inferenceRequestScheduler.isActive
-        request?.let(::runTranslation)
-    }
-
-    private fun runTranslation(request: InferenceRequest) {
-        isProcessing = true
-        lifecycleScope.launch {
-            try {
-                val result = translator.translate(request.input)
-                val effectiveFinal = inferenceRequestScheduler.activeShouldBeFinal()
-                if (effectiveFinal) {
-                    lastProvisionalResult = null
-                } else {
-                    lastProvisionalResult = result
-                }
-                presentTranslation(result, effectiveFinal)
-            } finally {
-                val next = inferenceRequestScheduler.complete()
-                isProcessing = inferenceRequestScheduler.isActive
-                next?.let(::runTranslation)
-            }
-        }
-    }
-
-    private fun presentTranslation(
-        result: LightweightTranslator.TranslationResult,
-        isFinal: Boolean,
-    ) {
-        if (isFinal && result.text.isBlank()) {
-            stableTranslationPrefix.reset()
-            translationResult = ""
-            translationCandidate = ""
-            translationNotice = getString(R.string.no_translation_result)
-            return
-        }
-        if (!translationPresentationPolicy.shouldPresent(
-                text = result.text,
-                confidence = result.confidence,
-                isFinal = isFinal,
+        canFinishSentence = sequenceBuffer.size >= 32
+        if (shouldPreview && currentState == RecognitionState.DETECTING) {
+            sentenceViewModel.updateLivePreview(
+                utteranceId = currentUtteranceId,
+                windowInput = sequenceBuffer.snapshotTailChannelFirst(LIVE_PREVIEW_WINDOW_FRAMES),
             )
-        ) return
-        if (isFinal) {
-            stableTranslationPrefix.reset()
-            translationResult = result.text
-            translationCandidate = ""
-            translationNotice = ""
-        } else {
-            val stableState = stableTranslationPrefix.observe(result.text)
-            translationResult = stableState.committedText
-            translationCandidate = stableState.candidateText
-            translationNotice = ""
-        }
-        if (
-            translationPresentationPolicy.shouldAnnounce(isFinal) &&
-            result.text != lastSpokenWord
-        ) {
-            speak(result.text)
-            performTranslationFeedback()
-            scheduleTranslationClear(result.text)
-            lastSpokenWord = result.text
-            lastSpeakTime = System.currentTimeMillis()
         }
     }
 
-    private fun finishSequence() {
-        val completedInput = sequenceBuffer.finish()
-        lastSpokenWord = ""
-        if (completedInput != null) {
-            scheduleTranslation(completedInput, isFinal = true)
-        } else if (isProcessing) {
-            inferenceRequestScheduler.promoteActiveToFinal()
-        } else {
-            lastProvisionalResult?.let { presentTranslation(it, isFinal = true) }
-            lastProvisionalResult = null
+    private fun finishSequence(stableSinceMs: Long? = null) {
+        val completedInput = sequenceBuffer.finish(includeScheduledSnapshot = true)
+        canFinishSentence = false
+        sentenceViewModel.commitFinal(
+            utteranceId = currentUtteranceId,
+            fallbackInput = completedInput,
+            stableSinceMs = stableSinceMs,
+        )
+    }
+
+    private fun computeHandSpeedPerSecond(
+        currentJoints: FloatArray,
+        previousJoints: FloatArray?,
+        dtMs: Long,
+    ): Float {
+        if (previousJoints == null || dtMs <= 0L) return 0f
+        val dtSec = (dtMs / 1000f).coerceAtLeast(1f / 120f)
+        var maxDist = 0f
+        for (node in MOTION_LANDMARK_INDICES) {
+            val base = node * 3
+            val cx = currentJoints[base]
+            val cy = currentJoints[base + 1]
+            val px = previousJoints[base]
+            val py = previousJoints[base + 1]
+            if ((cx == 0f && cy == 0f) || (px == 0f && py == 0f)) continue
+            val dx = cx - px
+            val dy = cy - py
+            val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+            if (dist > maxDist) maxDist = dist
         }
+        return maxDist / dtSec
     }
 
     private fun startCamera(previewView: PreviewView) {
@@ -644,6 +708,7 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
     }
 
     private fun toggleCamera() {
+        finishCurrentSentence()
         lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
         lastPreviewView?.let { startCamera(it) }
     }
@@ -657,8 +722,8 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
             if (Build.VERSION.SDK_INT > Build.VERSION_CODES.P) put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/SRTApp-Captures")
         }
         capture.takePicture(ImageCapture.OutputFileOptions.Builder(contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values).build(), ContextCompat.getMainExecutor(this), object : ImageCapture.OnImageSavedCallback {
-            override fun onError(e: ImageCaptureException) { Toast.makeText(baseContext, "Failed: ${e.message}", Toast.LENGTH_SHORT).show() }
-            override fun onImageSaved(r: ImageCapture.OutputFileResults) { Toast.makeText(baseContext, "Saved: ${r.savedUri}", Toast.LENGTH_SHORT).show() }
+            override fun onError(e: ImageCaptureException) { Toast.makeText(baseContext, getString(R.string.photo_save_failed, e.message ?: ""), Toast.LENGTH_SHORT).show() }
+            override fun onImageSaved(r: ImageCapture.OutputFileResults) { Toast.makeText(baseContext, getString(R.string.photo_save_success, r.savedUri?.toString() ?: ""), Toast.LENGTH_SHORT).show() }
         })
     }
 
@@ -691,23 +756,40 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
         camera.cameraControl.startFocusAndMetering(action)
     }
 
-    private fun durationToMillis(duration: String): Long {
-        return when (duration) {
-            "3s" -> 3000L
-            "8s" -> 8000L
-            else -> 5000L
-        }
+    private fun finishCurrentSentence() {
+        val hadUtterance = currentState != RecognitionState.IDLE
+        if (currentState != RecognitionState.IDLE && currentState != RecognitionState.LOCKED) finishSequence()
+        currentState = if (hadUtterance) RecognitionState.LOCKED else RecognitionState.IDLE
+        sequenceBuffer.clear()
+        temporalFrameResampler.reset()
+        gestureEndpointDetector.reset()
+        lastHandJoints = null
+        lastHandTimestampMs = null
+        canFinishSentence = false
+        sentenceViewModel.clearLivePreview()
     }
 
-    private fun scheduleTranslationClear(text: String) {
-        val expectedText = text
-        lifecycleScope.launch {
-            delay(displayDurationMillis)
-            if (translationResult == expectedText) {
-                translationResult = ""
-                translationCandidate = ""
-            }
-        }
+    private fun clearConversation() {
+        sequenceBuffer.clear()
+        temporalFrameResampler.reset()
+        gestureEndpointDetector.reset()
+        currentState = RecognitionState.IDLE
+        lastHandJoints = null
+        lastHandTimestampMs = null
+        canFinishSentence = false
+        sentenceViewModel.clearConversation()
+        tts?.stop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        acceptingCameraResults = true
+    }
+
+    override fun onPause() {
+        acceptingCameraResults = false
+        if (::sentenceViewModel.isInitialized) finishCurrentSentence()
+        super.onPause()
     }
 
     private fun performTranslationFeedback() {
@@ -728,7 +810,7 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
     }
 
     private fun applyAppLocale(language: String) {
-        val languageTag = if (language == "zh") "zh" else "en"
+        val languageTag = "zh"
         if (AppCompatDelegate.getApplicationLocales().toLanguageTags() != languageTag) {
             AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(languageTag))
         }
@@ -739,12 +821,11 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
         tts?.setLanguage(locale)
     }
 
-    private fun initTTS() { tts = TextToSpeech(this) { if (it == TextToSpeech.SUCCESS) tts?.setLanguage(Locale.getDefault()) } }
-    private fun speak(t: String) { if (t.isNotEmpty()) tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "ID") }
+    private fun initTTS() { tts = TextToSpeech(this) { if (it == TextToSpeech.SUCCESS) tts?.setLanguage(Locale.SIMPLIFIED_CHINESE) } }
+    private fun speak(t: String) { if (t.isNotEmpty()) tts?.speak(t, TextToSpeech.QUEUE_ADD, null, UUID.randomUUID().toString()) }
 
     override fun onDestroy() {
         super.onDestroy()
-        if (::translator.isInitialized) translator.close()
         if (::landmarkerTaskThread.isInitialized) {
             landmarkerTaskThread.closeWith { holisticLandmarkerHelper?.close() }
         }
@@ -760,3 +841,9 @@ private const val EXTRA_CAMERA_FORCE_30_FPS = "camera_force_30fps"
 private const val EXTRA_CAMERA_INPUT_FORMAT = "camera_input_format"
 private const val EXTRA_CAMERA_HAND_DETECTION_CONFIDENCE = "camera_hand_detection_confidence"
 private const val CAMERA_SOURCE_FPS = 30
+private const val HAND_SPEED_PER_SEC_THRESHOLD = 0.28f
+private const val SPECULATIVE_PREFETCH_MS = 150L
+private const val UNIFIED_ENDPOINT_MS = 400L
+private const val LIVE_PREVIEW_WINDOW_FRAMES = 72
+private const val SOFT_CAP_FRAMES = 180
+private val MOTION_LANDMARK_INDICES = intArrayOf(0, 4, 8, 12, 16, 20, 21, 25, 29, 33, 37, 41)

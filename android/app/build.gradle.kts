@@ -5,6 +5,28 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// Private Debug builds may explicitly import an external, temporary configuration file.
+// No default secret source; ordinary builds remove any previous private bootstrap asset.
+val sentenceBootstrapAssets = layout.buildDirectory.dir("generated/localSentenceBootstrap/assets")
+val prepareSentenceBootstrap by tasks.registering {
+    val sourcePath = providers.gradleProperty("srtSentenceBootstrapFile")
+    outputs.dir(sentenceBootstrapAssets)
+    doNotTrackState("Local installation credentials must not enter the build cache")
+    doLast {
+        val destination = sentenceBootstrapAssets.get().file("sentence_translation_bootstrap.json").asFile
+        destination.parentFile.mkdirs()
+        if (sourcePath.isPresent) {
+            val sourceFile = file(sourcePath.get())
+            require(sourceFile.isFile) { "The external sentence bootstrap file is missing" }
+            sourceFile.copyTo(destination, overwrite = true)
+        } else {
+            check(!destination.exists() || destination.delete()) {
+                "Unable to remove the previous private sentence bootstrap asset"
+            }
+        }
+    }
+}
+
 android {
     // ... (rest of android block)
     namespace = "com.example.srt_app"
@@ -24,10 +46,10 @@ android {
     productFlavors {
         create("threeTasks") {
             dimension = "frontEnd"
-            isDefault = true
         }
         create("holisticCanary") {
             dimension = "frontEnd"
+            isDefault = true
         }
     }
 
@@ -58,12 +80,23 @@ android {
     buildFeatures {
         compose = true
     }
+    sourceSets.getByName("debug").assets.srcDir(sentenceBootstrapAssets)
+}
+
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("DebugAssets") }.configureEach {
+    dependsOn(prepareSentenceBootstrap)
+}
+
+tasks.withType<Test>().configureEach {
+    // This cross-language contract lives outside Gradle's ordinary resources.
+    inputs.file(rootProject.file("../data/contracts/sentence-critical-cases.json"))
 }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation(platform("androidx.compose:compose-bom:2024.09.00"))
@@ -72,6 +105,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    implementation("com.airbnb.android:lottie-compose:6.7.1")
     implementation("androidx.camera:camera-core:1.4.0")
     implementation("androidx.camera:camera-camera2:1.4.0")
     implementation("androidx.camera:camera-lifecycle:1.4.0")
@@ -108,6 +142,7 @@ dependencies {
     // PyTorch
     implementation("org.pytorch:pytorch_android_lite:1.13.1")
     implementation("org.pytorch:pytorch_android_torchvision_lite:1.13.1")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     // Aliyun OSS
     implementation("com.aliyun.dpa:oss-android-sdk:2.9.19")

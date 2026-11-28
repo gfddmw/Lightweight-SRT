@@ -29,7 +29,7 @@ class HolisticLandmarkerHelper(
     var handDetectionConfidence: Float = DEFAULT_HAND_DETECTION_CONFIDENCE,
     private val cameraActiveFramesPerSecond: Double = DEFAULT_CAMERA_ACTIVE_FPS,
     private val cameraForceActive: Boolean = false,
-    private val cameraDelegate: CameraLandmarkerDelegate = CameraLandmarkerDelegate.CPU,
+    private val cameraDelegate: CameraLandmarkerDelegate = CameraLandmarkerDelegate.GPU,
     private val cameraImageCaptureEnabled: Boolean = true,
     private val cameraForce30Fps: Boolean = false,
     private val cameraInputFormat: CameraInputFormat = CameraInputFormat.RGBA,
@@ -56,6 +56,7 @@ class HolisticLandmarkerHelper(
             "hand_detection_confidence" to handDetectionConfidence,
         ),
     )
+    private var activeDelegate: CameraLandmarkerDelegate = cameraDelegate
     private var integratedHolisticBackend: CameraHolisticBackend? = null
     private var integratedInFlight = false
     private var integratedInFlightInput: MPImage? = null
@@ -76,13 +77,21 @@ class HolisticLandmarkerHelper(
     }
 
     fun setup() {
+        setupWithDelegate(cameraDelegate, allowCpuFallback = cameraDelegate == CameraLandmarkerDelegate.GPU)
+    }
+
+    private fun setupWithDelegate(
+        delegate: CameraLandmarkerDelegate,
+        allowCpuFallback: Boolean,
+    ) {
         close()
         taskSchedule.reset()
+        activeDelegate = delegate
         try {
             integratedHolisticBackend = CameraHolisticBackendFactory.create(
                 context = context,
                 handConfidence = handDetectionConfidence,
-                delegate = cameraDelegate,
+                delegate = delegate,
                 resultListener = { result, input ->
                     cameraOwnerExecutor.execute {
                         onIntegratedHolisticResult(result, input)
@@ -136,6 +145,11 @@ class HolisticLandmarkerHelper(
             )
         } catch (error: Throwable) {
             close()
+            if (allowCpuFallback && delegate == CameraLandmarkerDelegate.GPU) {
+                Log.w(TAG, "GPU delegate initialization failed; falling back to CPU", error)
+                setupWithDelegate(CameraLandmarkerDelegate.CPU, allowCpuFallback = false)
+                return
+            }
             cameraLiveTrace.recordError(
                 stage = "initialization",
                 message = error.message ?: error.javaClass.simpleName,
@@ -578,7 +592,7 @@ class HolisticLandmarkerHelper(
     private fun baseOptions(asset: String): BaseOptions {
         return BaseOptions.builder()
             .setDelegate(
-                when (cameraDelegate) {
+                when (activeDelegate) {
                     CameraLandmarkerDelegate.CPU -> Delegate.CPU
                     CameraLandmarkerDelegate.GPU -> Delegate.GPU
                 },

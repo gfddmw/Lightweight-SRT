@@ -8,6 +8,7 @@ import torch.utils.data as data_utl
 import collections
 from concurrent.futures import ThreadPoolExecutor
 import threading
+import copy
 
 def _find_project_root():
     """自动查找项目根目录"""
@@ -34,14 +35,19 @@ class CSLTDataset(data_utl.Dataset):
                  num_prefetch_threads=4,
                  teacher_features_dir=None,
                  teacher_logits_dir=None,
+                 hand_teacher_logits_dir=None,
                  skeleton_dir=None,
                  hand42_skeleton_dir=None,
                  expected_num_points=None,
                  load_teacher=True,
                  load_teacher_features=None,
                  load_teacher_logits=None,
+                 load_hand_teacher_logits=False,
                  teacher_num_classes=2001,
+                 teacher_feature_dim=1024,
+                 allow_conditional_frame_teacher=False,
                  transform=None,
+                 sequence_candidates=None,
                  **kwargs):
         super().__init__()
         
@@ -72,16 +78,47 @@ class CSLTDataset(data_utl.Dataset):
             if load_teacher_logits is None
             else bool(load_teacher_logits)
         )
+        self.load_hand_teacher_logits = bool(load_hand_teacher_logits)
         self.teacher_num_classes = int(teacher_num_classes)
         if self.teacher_num_classes <= 0:
             raise ValueError("teacher_num_classes must be positive")
+        self.teacher_feature_dim = int(teacher_feature_dim)
+        if self.teacher_feature_dim <= 0:
+            raise ValueError("teacher_feature_dim must be positive")
+        self.allow_conditional_frame_teacher = bool(allow_conditional_frame_teacher)
         self.transform = transform
+        self.sequence_candidates = sequence_candidates
+        if sequence_candidates is not None:
+            if subset != "train":
+                raise ValueError("sequence candidates are only allowed on the train subset")
+            if not self.allow_conditional_frame_teacher and any((self.load_teacher_features, self.load_teacher_logits, self.load_hand_teacher_logits)):
+                raise ValueError("sequence candidates cannot be combined with frame teacher supervision")
+            if set(sequence_candidates) != set(self.sample_ids):
+                raise ValueError("sequence candidate coverage must match the train subset exactly")
+            for vid in self.sample_ids:
+                if sequence_candidates[vid].get('reference_ids') != self.global_index[vid]['gloss_ids']:
+                    raise ValueError(f"sequence candidate reference mismatch for {vid}")
+        if transform is not None and subset != "train":
+            raise ValueError("skeleton transforms are only allowed on the train subset")
+        if not self.allow_conditional_frame_teacher and getattr(transform, "changes_time", False) and any((
+            self.load_teacher_features, self.load_teacher_logits, self.load_hand_teacher_logits
+        )):
+            raise ValueError("temporal augmentation is incompatible with cached teacher supervision")
         self.teacher_features_dir = (
             Path(teacher_features_dir).resolve() if teacher_features_dir else None
         )
         self.teacher_logits_dir = (
             Path(teacher_logits_dir).resolve() if teacher_logits_dir else None
         )
+        self.hand_teacher_logits_dir = (
+            Path(hand_teacher_logits_dir).resolve()
+            if hand_teacher_logits_dir
+            else None
+        )
+        if self.load_hand_teacher_logits and self.hand_teacher_logits_dir is None:
+            raise ValueError(
+                "hand_teacher_logits_dir is required when hand teacher logits are enabled"
+            )
         if skeleton_dir:
             skeleton_dir = Path(skeleton_dir)
             if not skeleton_dir.is_absolute():
@@ -104,7 +141,9 @@ class CSLTDataset(data_utl.Dataset):
         
         # 高效缓存与后台预加载配置 (懒加载以确保 pickle 安全，适配 Windows 上的 PyTorch DataLoader 多进程环境)
         self.cache = {}
-        self.cache_limit = cache_limit
+        self.cache_limit = int(cache_limit)
+        if self.cache_limit < 0:
+            raise ValueError("cache_limit must be non-negative")
         self.cache_keys = collections.deque()
         self.cache_lock = None
         self.executor = None
@@ -201,8 +240,11 @@ class CSLTDataset(data_utl.Dataset):
             motion = motion[:2]
             
         # 2. 加载强教师特征与 logits 监督信号
-        teacher_feat = np.zeros((0, 1024), dtype=np.float32)
+        teacher_feat = np.zeros((0, self.teacher_feature_dim), dtype=np.float32)
         teacher_logits = np.zeros(
+            (0, self.teacher_num_classes), dtype=np.float32
+        )
+        hand_teacher_logits = np.zeros(
             (0, self.teacher_num_classes), dtype=np.float32
         )
         if self.load_teacher_features:
@@ -212,7 +254,7 @@ class CSLTDataset(data_utl.Dataset):
                 else meta['teacher_feat']
             )
             teacher_feat = np.array(self._load_npy(teacher_feat_path))
-            if teacher_feat.ndim != 2 or teacher_feat.shape[1] != 1024:
+            if teacher_feat.ndim != 2 or teacher_feat.shape[1] != self.teacher_feature_dim:
                 raise ValueError(
                     f"Invalid teacher feature shape for {vid_id}: "
                     f"{teacher_feat.shape}"
@@ -232,6 +274,27 @@ class CSLTDataset(data_utl.Dataset):
                     f"Invalid teacher logit shape for {vid_id}: "
                     f"{teacher_logits.shape}"
                 )
+        if self.load_hand_teacher_logits:
+            hand_teacher_logits_path = (
+                self.hand_teacher_logits_dir / f"{vid_id}.npy"
+            )
+            hand_teacher_logits = np.array(
+                self._load_npy(hand_teacher_logits_path)
+            )
+            if (
+                hand_teacher_logits.ndim != 2
+                or hand_teacher_logits.shape[1] != self.teacher_num_classes
+            ):
+                raise ValueError(
+                    f"Invalid hand teacher logit shape for {vid_id}: "
+                    f"{hand_teacher_logits.shape}"
+                )
+        if self.load_teacher_logits and self.load_hand_teacher_logits:
+            if teacher_logits.shape[0] != hand_teacher_logits.shape[0]:
+                raise ValueError(
+                    f"Fused/hand teacher lengths differ for {vid_id}: "
+                    f"{teacher_logits.shape[0]} != {hand_teacher_logits.shape[0]}"
+                )
         if self.load_teacher_features and self.load_teacher_logits:
             if teacher_feat.shape[0] != teacher_logits.shape[0]:
                 raise ValueError(
@@ -239,6 +302,7 @@ class CSLTDataset(data_utl.Dataset):
                     f"{teacher_feat.shape[0]} != {teacher_logits.shape[0]}"
                 )
         teacher_length = max(teacher_feat.shape[0], teacher_logits.shape[0])
+        hand_teacher_length = hand_teacher_logits.shape[0]
         
         # 3. 获取词与字符 IDs 标注
         gloss_ids = meta['gloss_ids']
@@ -248,12 +312,15 @@ class CSLTDataset(data_utl.Dataset):
         return {
             "vid": vid_id,
             "joints": torch.from_numpy(joints),
+            "input_length": joints.shape[1],
             "bones": torch.from_numpy(bones),
             "motion": torch.from_numpy(motion),
             "teacher_feat": torch.from_numpy(teacher_feat),
             "teacher_logits": torch.from_numpy(teacher_logits),
+            "hand_teacher_logits": torch.from_numpy(hand_teacher_logits),
             "teacher_num_classes": self.teacher_num_classes,
             "teacher_length": teacher_length,
+            "hand_teacher_length": hand_teacher_length,
             "gloss_ids": torch.tensor(gloss_ids, dtype=torch.long),
             "sentence_ids_word": torch.tensor(sentence_ids_word, dtype=torch.long),
             "sentence_ids_char": torch.tensor(sentence_ids_char, dtype=torch.long),
@@ -283,6 +350,8 @@ class CSLTDataset(data_utl.Dataset):
             pass
 
     def __getitem__(self, idx):
+        if self.cache_limit == 0:
+            return self._apply_transform(self._load_sample(idx))
         self._init_threading()
         vid_id = self.sample_ids[idx]
         
@@ -293,7 +362,7 @@ class CSLTDataset(data_utl.Dataset):
 
             
             # 快速无锁检查
-            if next_vid not in self.cache:
+            if next_vid not in self.cache and self.executor._work_queue.qsize() < 32:
                 self.executor.submit(self._preload_and_cache, next_idx)
                 
         # 2. 读取当前样本（优先从缓存读取）
@@ -307,15 +376,21 @@ class CSLTDataset(data_utl.Dataset):
             if vid_id not in self.cache:
                 self.cache[vid_id] = sample_data
                 self.cache_keys.append(vid_id)
+                while len(self.cache) > self.cache_limit:
+                    old_key = self.cache_keys.popleft()
+                    self.cache.pop(old_key, None)
         return self._apply_transform(sample_data)
 
     def _apply_transform(self, sample):
-        if self.transform is None:
-            return sample
-        private_sample = dict(sample)
-        for key in ("joints", "bones", "motion"):
-            private_sample[key] = sample[key].clone()
-        return self.transform(private_sample)
+        if self.transform is not None:
+            sample = self.transform({
+                key: value.clone() if torch.is_tensor(value) else value
+                for key, value in sample.items()
+            })
+        if self.sequence_candidates is not None:
+            sample = dict(sample)
+            sample['sequence_candidates'] = copy.deepcopy(self.sequence_candidates[sample['vid']])
+        return sample
 
 
 def cslt_collate_fn(batch):
@@ -327,6 +402,7 @@ def cslt_collate_fn(batch):
     teacher_lengths = []
     teacher_feature_lengths = []
     teacher_logit_lengths = []
+    hand_teacher_lengths = []
     gloss_lengths = []
     word_lengths = []
     char_lengths = []
@@ -335,6 +411,17 @@ def cslt_collate_fn(batch):
         input_lengths.append(item['joints'].shape[1]) # T
         teacher_feature_lengths.append(item['teacher_feat'].shape[0])
         teacher_logit_lengths.append(item['teacher_logits'].shape[0])
+        hand_teacher_lengths.append(
+            item.get(
+                'hand_teacher_length',
+                item.get(
+                    'hand_teacher_logits',
+                    item['teacher_logits'].new_zeros(
+                        (0, item['teacher_logits'].shape[-1])
+                    ),
+                ).shape[0],
+            )
+        )
         teacher_lengths.append(
             item.get(
                 'teacher_length',
@@ -351,6 +438,7 @@ def cslt_collate_fn(batch):
     max_T = max(input_lengths)
     max_T_teacher_features = max(teacher_feature_lengths)
     max_T_teacher_logits = max(teacher_logit_lengths)
+    max_T_hand_teacher = max(hand_teacher_lengths)
     max_G = max(gloss_lengths)
     max_W = max(word_lengths)
     max_C = max(char_lengths)
@@ -379,11 +467,16 @@ def cslt_collate_fn(batch):
     padded_teacher_feats = torch.zeros(
         batch_size,
         max_T_teacher_features,
-        1024,
+        int(batch[0]["teacher_feat"].shape[-1]),
     )
     padded_teacher_logits = torch.zeros(
         batch_size,
         max_T_teacher_logits,
+        teacher_num_classes,
+    )
+    padded_hand_teacher_logits = torch.zeros(
+        batch_size,
+        max_T_hand_teacher,
         teacher_num_classes,
     )
     
@@ -407,6 +500,10 @@ def cslt_collate_fn(batch):
         t_teacher_logits = teacher_logit_lengths[i]
         padded_teacher_feats[i, :t_teacher_features, :] = item['teacher_feat']
         padded_teacher_logits[i, :t_teacher_logits, :] = item['teacher_logits']
+        hand_teacher_logits = item.get('hand_teacher_logits')
+        if hand_teacher_logits is not None:
+            t_hand_teacher = hand_teacher_lengths[i]
+            padded_hand_teacher_logits[i, :t_hand_teacher, :] = hand_teacher_logits
         
         # 填充文本映射
         padded_gloss_ids[i, :gloss_lengths[i]] = item['gloss_ids']
@@ -415,13 +512,22 @@ def cslt_collate_fn(batch):
         
     return {
         "vids": vids,
+        **({"sequence_candidates": [item['sequence_candidates'] for item in batch]}
+           if any('sequence_candidates' in item for item in batch) else {}),
         "joints": padded_joints.unsqueeze(-1), # [B, C, T, V, 1] 兼容标准 ST-GCN 多流输入
         "bones": padded_bones.unsqueeze(-1),   # [B, C, T, V, 1]
         "motion": padded_motion.unsqueeze(-1), # [B, C, T, V, 1]
         "input_lengths": torch.tensor(input_lengths, dtype=torch.long),
         "teacher_feats": padded_teacher_feats,
+        "teacher_feature_lengths": torch.tensor(teacher_feature_lengths, dtype=torch.long),
+        "temporal_unscaled": torch.tensor([bool(item.get("temporal_unscaled", True)) for item in batch], dtype=torch.bool),
         "teacher_logits": padded_teacher_logits,
         "teacher_lengths": torch.tensor(teacher_lengths, dtype=torch.long),
+        "hand_teacher_logits": padded_hand_teacher_logits,
+        "hand_teacher_lengths": torch.tensor(
+            hand_teacher_lengths,
+            dtype=torch.long,
+        ),
         "gloss_ids": padded_gloss_ids,
         "gloss_lengths": torch.tensor(gloss_lengths, dtype=torch.long),
         "sentence_ids_word": padded_word_ids,

@@ -39,4 +39,4 @@ def test_lite_bytecode_version_reads_a_saved_mobile_archive(tmp_path):
 
 
 def test_default_export_uses_a_versioned_android_asset_name():
-    assert DEFAULT_OUTPUT.name == "csl_daily_holistic77_residual020_v1.ptl"
+    assert DEFAULT_OUTPUT.name == "csl_daily_holistic77_conformer3_v2.ptl"

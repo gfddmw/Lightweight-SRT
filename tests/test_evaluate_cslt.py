@@ -40,6 +40,10 @@ class EvaluationInputTest(unittest.TestCase):
         self.assertIn("--ensemble_checkpoint", result.stdout)
         self.assertIn("--ctc_temperature", result.stdout)
         self.assertIn("--ctc_blank_bias", result.stdout)
+        self.assertIn(
+            "--holistic_parts {auto,hands,hands_body,hands_face,all}",
+            result.stdout,
+        )
 
     def test_residual_scale_is_applied_to_every_four_part_stream(self):
         from src.student_model.architecture.four_part_stgcn import (
@@ -55,6 +59,53 @@ class EvaluationInputTest(unittest.TestCase):
         count = evaluate_cslt.set_holistic77_residual_scale(encoder, 0.25)
         self.assertEqual(count, 3)
         self.assertEqual(encoder.joint_net.residual_scale, 0.25)
+
+    def test_holistic_part_mode_is_applied_to_every_four_part_stream(self):
+        from src.student_model.architecture.four_part_stgcn import (
+            FourPartMultiStreamSTGCN,
+        )
+
+        encoder = FourPartMultiStreamSTGCN(
+            num_class=5,
+            in_channels=3,
+            hand_channel_cfg=[2] * 10,
+            auxiliary_channel_cfg=[2] * 10,
+        )
+        count = evaluate_cslt.set_holistic77_part_mode(
+            encoder,
+            "hands_face",
+        )
+
+        self.assertEqual(count, 3)
+        for stream_name in ("joint_net", "bone_net", "motion_net"):
+            stream = getattr(encoder, stream_name)
+            self.assertEqual(stream.body_scale, 0.0)
+            self.assertEqual(stream.face_scale, 1.0)
+
+    def test_auto_holistic_parts_uses_run_metadata(self):
+        self.assertEqual(
+            evaluate_cslt.resolve_holistic_parts_mode(
+                requested_mode="auto",
+                skeleton_layout="holistic77",
+                run_metadata={"holistic_parts": "hands_body"},
+            ),
+            "hands_body",
+        )
+        self.assertEqual(
+            evaluate_cslt.resolve_holistic_parts_mode(
+                requested_mode="auto",
+                skeleton_layout="holistic77",
+                run_metadata=None,
+            ),
+            "all",
+        )
+
+    def test_hand42_rejects_non_default_holistic_parts(self):
+        with self.assertRaisesRegex(ValueError, "holistic77"):
+            evaluate_cslt.resolve_holistic_parts_mode(
+                requested_mode="hands_face",
+                skeleton_layout="hand42",
+            )
 
     def test_ctc_calibration_applies_temperature_and_blank_bias(self):
         logits = torch.tensor([[[2.0, 1.0, 0.0]]])

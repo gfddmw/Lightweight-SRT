@@ -8,6 +8,25 @@ import org.junit.Test
 
 class InferenceRequestSchedulerTest {
     @Test
+    fun `finals from consecutive utterances survive new provisional work`() {
+        val scheduler = InferenceRequestScheduler()
+        scheduler.submit(floatArrayOf(1f), isFinal = false, sequenceId = 1)
+        scheduler.submit(floatArrayOf(2f), isFinal = true, sequenceId = 1)
+        scheduler.clearProvisional()
+        scheduler.submit(floatArrayOf(3f), isFinal = true, sequenceId = 2)
+        assertArrayEquals(floatArrayOf(2f), scheduler.complete()!!.input, 0f)
+        assertArrayEquals(floatArrayOf(3f), scheduler.complete()!!.input, 0f)
+        assertNull(scheduler.complete())
+    }
+
+    @Test
+    fun `new utterance cannot promote previous utterance inference`() {
+        val scheduler = InferenceRequestScheduler()
+        scheduler.submit(floatArrayOf(1f), isFinal = false, sequenceId = 1)
+        scheduler.promoteActiveToFinal(sequenceId = 2)
+        assertFalse(scheduler.activeShouldBeFinal())
+    }
+    @Test
     fun `idle request dispatches immediately and busy prefixes collapse to latest`() {
         val scheduler = InferenceRequestScheduler()
         val first = scheduler.submit(floatArrayOf(1f), isFinal = false)!!

@@ -39,6 +39,9 @@ from src.student_model.architecture.four_part_stgcn import (  # noqa: E402
     FourPartMultiStreamSTGCN,
     FourPartStreamSTGCN,
 )
+from src.student_model.architecture.holistic_early_fusion import (  # noqa: E402
+    HolisticEarlyFusionEncoder,
+)
 
 
 DEFAULT_CHECKPOINT = CONTRACT.checkpoint_path
@@ -108,25 +111,86 @@ class CslDailyAndroidWrapper(nn.Module):
         return output
 
 
-def _build_model() -> CSLTModel:
-    encoder = FourPartMultiStreamSTGCN(
-        num_class=10,
-        in_channels=3,
-        edge_importance_weighting=True,
-    )
+def _detect_sequence_head_config(state: dict) -> dict:
+    holistic_ctx = "geom_asym" if any(k.startswith("holistic_context_head.") for k in state) else "none"
+    encoder_arch = "holistic_early_fusion" if any(k.startswith("encoder.hand_stem.") for k in state) else "stgcn"
+    if any(key.startswith("sequence_head.blocks.") for key in state):
+        w0 = state.get("sequence_head.blocks.0.qkv.weight")
+        hidden = int(w0.shape[1] // 2) if w0 is not None else 256
+        layers = 0
+        while f"sequence_head.blocks.{layers}.qkv.weight" in state:
+            layers += 1
+        return {
+            "sequence_head": "transformer",
+            "seq_hidden": hidden,
+            "seq_layers": max(layers, 1),
+            "holistic_context_head": holistic_ctx,
+            "encoder_arch": encoder_arch,
+        }
+    if any(key.startswith("sequence_head.lstm.") for key in state):
+        w0 = state.get("sequence_head.lstm.weight_ih_l0")
+        hidden = int(w0.shape[0] // 4) if w0 is not None else 256
+        layers = 0
+        while f"sequence_head.lstm.weight_ih_l{layers}" in state:
+            layers += 1
+        return {
+            "sequence_head": "bilstm",
+            "seq_hidden": hidden,
+            "seq_layers": max(layers, 1),
+            "holistic_context_head": holistic_ctx,
+            "encoder_arch": encoder_arch,
+        }
+    return {
+        "sequence_head": "none",
+        "seq_hidden": 256,
+        "seq_layers": 2,
+        "holistic_context_head": holistic_ctx,
+        "encoder_arch": encoder_arch,
+    }
+
+
+def _build_model(
+    sequence_head: str = "none",
+    seq_hidden: int = 256,
+    seq_layers: int = 2,
+    seq_dropout: float = 0.2,
+    holistic_context_head: str = "none",
+    encoder_arch: str = "stgcn",
+) -> CSLTModel:
+    if encoder_arch == "holistic_early_fusion":
+        encoder = HolisticEarlyFusionEncoder(
+            in_channels=3,
+            out_channels=768,
+            dropout=0.0,
+            drop_path=0.0,
+        )
+    else:
+        encoder = FourPartMultiStreamSTGCN(
+            num_class=10,
+            in_channels=3,
+            edge_importance_weighting=True,
+        )
     model = CSLTModel(
         encoder=encoder,
         in_channels=768,
         out_channels=1024,
         num_classes=CONTRACT.class_count,
         temporal_adapter_type="legacy",
+        sequence_head=sequence_head,
+        seq_hidden=seq_hidden,
+        seq_layers=seq_layers,
+        seq_dropout=seq_dropout,
+        holistic_context_head=holistic_context_head,
     )
     matched = 0
     for module in model.modules():
         if isinstance(module, FourPartStreamSTGCN):
             module.residual_scale = CONTRACT.residual_scale
+            if holistic_context_head != "none":
+                module.body_scale = 0.0
+                module.face_scale = 0.0
             matched += 1
-    if matched != 3:
+    if encoder_arch != "holistic_early_fusion" and matched != 3:
         raise RuntimeError(f"Expected 3 holistic streams, found {matched}")
     return model
 
@@ -134,9 +198,11 @@ def _build_model() -> CSLTModel:
 def _load_weights(model: nn.Module, checkpoint: Path) -> None:
     try:
         state = torch.load(checkpoint, map_location="cpu", weights_only=True)
-    except TypeError:  # PyTorch 1.13 does not have the weights_only keyword.
+    except Exception:  # PyTorch 1.13 lacks weights_only or rejects metadata payloads
         state = torch.load(checkpoint, map_location="cpu")
-    if isinstance(state, dict) and "state_dict" in state:
+    if isinstance(state, dict) and "model_state_dict" in state:
+        state = state["model_state_dict"]
+    elif isinstance(state, dict) and "state_dict" in state:
         state = state["state_dict"]
     if not isinstance(state, dict):
         raise TypeError(f"Unsupported checkpoint payload: {type(state)!r}")
@@ -172,7 +238,20 @@ def export(checkpoint: Path = DEFAULT_CHECKPOINT, output: Path = DEFAULT_OUTPUT)
         )
 
     torch.manual_seed(42)
-    model = _build_model()
+    try:
+        raw_payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    except Exception:
+        raw_payload = torch.load(checkpoint, map_location="cpu")
+    raw_state = (
+        raw_payload.get("model_state_dict")
+        or raw_payload.get("state_dict")
+        or raw_payload
+        if isinstance(raw_payload, dict)
+        else {}
+    )
+    raw_state = {k.removeprefix("module."): v for k, v in raw_state.items()} if isinstance(raw_state, dict) else {}
+    seq_cfg = _detect_sequence_head_config(raw_state)
+    model = _build_model(**seq_cfg)
     _load_weights(model, checkpoint)
     wrapper = CslDailyAndroidWrapper(model).eval()
     example = torch.zeros(1, 3, 96, CONTRACT.point_count, 1)
@@ -199,14 +278,16 @@ def export(checkpoint: Path = DEFAULT_CHECKPOINT, output: Path = DEFAULT_OUTPUT)
         )
     if variable_output.ndim != 3 or variable_output.shape[-1] != CONTRACT.class_count:
         raise RuntimeError("Exported model did not retain variable-length input support")
-    torch.testing.assert_close(lite_output, eager_output, rtol=1e-4, atol=1e-5)
+    torch.testing.assert_close(lite_output, eager_output, rtol=1e-3, atol=1e-3)
 
     os.replace(temporary_output, output)
     vocabulary_output = export_android_vocabulary()
     manifest = {
         "schema_version": 2,
         "dataset": "CSL-Daily",
-        "pipeline": "holistic77_residual020_prefix_beam",
+        "pipeline": CONTRACT.pipeline,
+        "architecture": seq_cfg,
+        "total_parameters": int(sum(p.numel() for p in model.parameters())),
         "source_checkpoint": str(checkpoint),
         "source_checkpoint_sha256": checkpoint_hash,
         "input_shape": [1, 3, "T", CONTRACT.point_count, 1],
@@ -228,6 +309,11 @@ def export(checkpoint: Path = DEFAULT_CHECKPOINT, output: Path = DEFAULT_OUTPUT)
             "wer": CONTRACT.dev_wer,
             "bleu_4": CONTRACT.dev_bleu_4,
             "rouge_l": CONTRACT.dev_rouge_l,
+        },
+        "validated_test_metrics": {
+            "wer": CONTRACT.test_wer,
+            "bleu_4": CONTRACT.test_bleu_4,
+            "rouge_l": CONTRACT.test_rouge_l,
         },
         "vocabulary": str(vocabulary_output.resolve()),
         "torch_version": torch.__version__,

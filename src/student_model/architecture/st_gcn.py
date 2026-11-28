@@ -148,7 +148,7 @@ class Model(nn.Module):
             x, _ = gcn(x, self.A * importance)
 
         if return_sequence:
-            x = F.avg_pool2d(x, (1, x.size(3)))
+            x = x.mean(dim=3, keepdim=True)
             C_out = x.size(1)
             T_out = x.size(2)
             x = x.view(N, M, C_out, T_out).mean(dim=1)

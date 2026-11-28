@@ -6,17 +6,21 @@ import org.junit.Test
 class TranslatorAssetTest {
     @Test
     fun `translator uses the versioned CSL Daily holistic model`() {
-        assertEquals("csl_daily_holistic77_residual020_v1.ptl", TRANSLATOR_MODEL_ASSET)
+        assertEquals("csl_daily_holistic77_conformer3_v2.ptl", TRANSLATOR_MODEL_ASSET)
         assertEquals(77, CSL_DAILY_POINT_COUNT)
         assertEquals(2005, CSL_DAILY_CLASS_COUNT)
         assertEquals(2004, CSL_DAILY_BLANK_ID)
+        assertEquals(1.8f, CSL_DAILY_DECODER_CONFIG.temperature, 0.0001f)
+        assertEquals(-0.30f, CSL_DAILY_DECODER_CONFIG.blankBias, 0.0001f)
+        assertEquals(10, CSL_DAILY_DECODER_CONFIG.beamWidth)
+        assertEquals(12, CSL_DAILY_DECODER_CONFIG.tokenTopK)
     }
 
     @Test
     fun `native inference leaves CPU capacity for camera and UI`() {
         assertEquals(1, recommendedTorchThreads(1))
         assertEquals(4, recommendedTorchThreads(4))
-        assertEquals(4, recommendedTorchThreads(8))
+        assertEquals(5, recommendedTorchThreads(8))
     }
 
     @Test
@@ -24,7 +28,8 @@ class TranslatorAssetTest {
         assertEquals(1, resolveTorchThreads(8, 1))
         assertEquals(3, resolveTorchThreads(8, 3))
         assertEquals(4, resolveTorchThreads(8, 4))
-        assertEquals(4, resolveTorchThreads(8, null))
+        assertEquals(5, resolveTorchThreads(8, 5))
+        assertEquals(5, resolveTorchThreads(8, null))
         assertEquals(1, resolveTorchThreads(1, 4))
     }
 

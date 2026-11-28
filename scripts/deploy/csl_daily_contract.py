@@ -23,13 +23,17 @@ class CslDailyContract:
     token_min_id: int = 4
     token_max_id: int = 2003
     residual_scale: float = 0.2
-    temperature: float = 1.9
-    blank_bias: float = -0.16
+    pipeline: str = "holistic77_geom_asym_conformer3_prefix_beam"
+    temperature: float = 1.8
+    blank_bias: float = -0.30
     beam_width: int = 10
     token_top_k: int = 12
-    dev_wer: float = 38.70059953505445
-    dev_bleu_4: float = 35.55197307277955
-    dev_rouge_l: float = 68.7401840837515
+    dev_wer: float = 35.445980668053345
+    dev_bleu_4: float = 40.14362896535606
+    dev_rouge_l: float = 71.28346838400422
+    test_wer: float = 34.081315263274824
+    test_bleu_4: float = 42.30871307092035
+    test_rouge_l: float = 72.25900822043452
     body_indices: tuple[int, ...] = (0, 11, 12, 13, 14, 15, 16, 23, 24)
     face_indices: tuple[int, ...] = (
         10,
@@ -64,11 +68,11 @@ class CslDailyContract:
 CONTRACT = CslDailyContract(
     checkpoint_path=(
         PROJECT_ROOT
-        / "work_dir/holistic77_d3_residual_phase1_seed42_20260802/"
+        / "work_dir/CSL/stage_d5_conformer3_e0init_seed123_20261128_d5_lowram/"
         "best_model_by_dev_wer.pt"
     ),
     checkpoint_sha256=(
-        "c8b8142181da2207fd59e0ab1ff766f6809429f022cd72891f0119d867c6833d"
+        "fea9917f7d170ddd2a89403fc97cc203e81291ca45a7d5e065dccdfebd9b009a"
     ),
     vocabulary_path=(
         PROJECT_ROOT / "data/csl_daily/vocabularies/gloss_vocab.json"
@@ -76,7 +80,7 @@ CONTRACT = CslDailyContract(
     output_path=(
         PROJECT_ROOT
         / "android/app/src/main/assets/"
-        "csl_daily_holistic77_residual020_v1.ptl"
+        "csl_daily_holistic77_conformer3_v2.ptl"
     ),
 )
 

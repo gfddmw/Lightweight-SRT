@@ -3,38 +3,41 @@ package com.example.srt_app.ml
 internal data class InferenceRequest(
     val input: FloatArray,
     val isFinal: Boolean,
+    val sequenceId: Long = 0,
 )
 
 /** Serializes native inference while retaining only useful pending work. */
 internal class InferenceRequestScheduler {
     private var activeRequest: InferenceRequest? = null
     private var pendingProvisional: InferenceRequest? = null
-    private var pendingFinal: InferenceRequest? = null
+    private val pendingFinals = ArrayDeque<InferenceRequest>()
     private var promoteActive = false
 
     val isActive: Boolean
         @Synchronized get() = activeRequest != null
 
     @Synchronized
-    fun submit(input: FloatArray, isFinal: Boolean): InferenceRequest? {
-        val request = InferenceRequest(input = input, isFinal = isFinal)
+    fun submit(input: FloatArray, isFinal: Boolean, sequenceId: Long = 0): InferenceRequest? {
+        val request = InferenceRequest(input = input, isFinal = isFinal, sequenceId = sequenceId)
         if (activeRequest == null) {
             activeRequest = request
             promoteActive = false
             return request
         }
         if (isFinal) {
-            pendingFinal = request
+            pendingFinals.removeAll { it.sequenceId == sequenceId }
+            pendingFinals.addLast(request)
             pendingProvisional = null
-        } else if (pendingFinal == null && !promoteActive) {
+        } else if (pendingFinals.isEmpty() && !promoteActive) {
             pendingProvisional = request
         }
         return null
     }
 
     @Synchronized
-    fun promoteActiveToFinal() {
-        if (activeRequest != null && pendingFinal == null) {
+    fun promoteActiveToFinal(sequenceId: Long? = null) {
+        val active = activeRequest ?: return
+        if ((sequenceId == null || active.sequenceId == sequenceId) && pendingFinals.none { it.sequenceId == active.sequenceId }) {
             promoteActive = true
             pendingProvisional = null
         }
@@ -43,7 +46,7 @@ internal class InferenceRequestScheduler {
     @Synchronized
     fun activeShouldBeFinal(): Boolean {
         val active = activeRequest ?: return false
-        return active.isFinal || (promoteActive && pendingFinal == null)
+        return active.isFinal || (promoteActive && pendingFinals.none { it.sequenceId == active.sequenceId })
     }
 
     @Synchronized
@@ -51,8 +54,7 @@ internal class InferenceRequestScheduler {
         check(activeRequest != null) { "No active inference request to complete" }
         activeRequest = null
         promoteActive = false
-        val next = pendingFinal ?: pendingProvisional
-        pendingFinal = null
+        val next = pendingFinals.removeFirstOrNull() ?: pendingProvisional
         pendingProvisional = null
         activeRequest = next
         return next
@@ -60,8 +62,13 @@ internal class InferenceRequestScheduler {
 
     @Synchronized
     fun clearPending() {
-        pendingFinal = null
+        pendingFinals.clear()
         pendingProvisional = null
         promoteActive = false
+    }
+
+    @Synchronized
+    fun clearProvisional() {
+        pendingProvisional = null
     }
 }

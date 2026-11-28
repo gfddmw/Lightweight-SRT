@@ -375,7 +375,7 @@ def test_runner_builds_contract_from_the_exact_apk_and_bundled_assets(tmp_path):
     assets = tmp_path / "android" / "app" / "src" / "main" / "assets"
     assets.mkdir(parents=True)
     for name in (
-        "csl_daily_holistic77_residual020_v1.ptl",
+        "csl_daily_holistic77_conformer3_v2.ptl",
         "hand_landmarker.task",
         "pose_landmarker_lite.task",
         "face_landmarker.task",
@@ -433,7 +433,7 @@ def test_holistic_canary_contract_fingerprints_its_own_model_and_dependency(tmp_
     main_assets.mkdir(parents=True)
     canary_assets.mkdir(parents=True)
     for name in (
-        "csl_daily_holistic77_residual020_v1.ptl",
+        "csl_daily_holistic77_conformer3_v2.ptl",
         "hand_landmarker.task",
         "pose_landmarker_lite.task",
         "face_landmarker.task",

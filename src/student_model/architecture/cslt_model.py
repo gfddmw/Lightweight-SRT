@@ -1,5 +1,6 @@
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from typing import Optional, Dict, Any
 from pathlib import Path
 import sys
@@ -19,8 +20,8 @@ except ImportError:
 class TemporalAdapter(nn.Module):
     """
     TemporalAdapter 类 (nn.Module)：
-    - 包含一维卷积，将 input_channels (默认 768) 转换为 output_channels (默认 1024)，并进行 4 倍时序下采样。
-    - 使用 nn.Conv1d(in_channels, out_channels, kernel_size=5, stride=4, padding=2)，配合 nn.BatchNorm1d 和 nn.ReLU。
+    - 包含一维卷积，将 input_channels (默认 768) 转换为 output_channels (默认 1024)，保持编码器输出的时序长度。
+    - 使用 nn.Conv1d(in_channels, out_channels, kernel_size=5, stride=1, padding=2)，配合 nn.BatchNorm1d 和 nn.ReLU；四倍下采样已在 STGCN 内完成。
     - 输入 x 的维度为 [B, T, in_channels]。前向中进行 x.permute(0, 2, 1) 转为 [B, in_channels, T]，
       然后送入卷积层做降采样和投影，最后再 permute 换回来，返回 [B, T_out, out_channels]。
     """
@@ -150,6 +151,403 @@ class CTCHead(nn.Module):
         return self.linear(x)
 
 
+class SequenceContextHead(nn.Module):
+    """2-layer BiLSTM over the 4x-downsampled adapter features."""
+
+    def __init__(self, in_channels=1024, hidden=256, num_layers=2, dropout=0.2):
+        super().__init__()
+        if in_channels <= 0 or hidden <= 0 or num_layers <= 0:
+            raise ValueError("in_channels, hidden, and num_layers must be positive")
+        if not 0.0 <= dropout < 1.0:
+            raise ValueError("dropout must be in [0, 1)")
+        self.in_channels = int(in_channels)
+        self.hidden = int(hidden)
+        self.num_layers = int(num_layers)
+        self.dropout_rate = float(dropout)
+        self.out_dim = 2 * self.hidden
+        self.lstm = nn.LSTM(
+            input_size=self.in_channels,
+            hidden_size=self.hidden,
+            num_layers=self.num_layers,
+            batch_first=True,
+            bidirectional=True,
+            dropout=self.dropout_rate if self.num_layers > 1 else 0.0,
+        )
+        self.out_dropout = nn.Dropout(self.dropout_rate)
+
+    def forward(self, x, lengths=None):
+        # x: [B, T_out, C]
+        if lengths is None:
+            out, _ = self.lstm(x)
+            return self.out_dropout(out)
+        lengths_cpu = lengths.detach().to(device="cpu", dtype=torch.int64)
+        total_length = x.shape[1]
+        if (lengths_cpu <= 0).any() or (lengths_cpu > total_length).any():
+            raise ValueError(
+                f"sequence lengths must be in [1, {total_length}], got {lengths_cpu.tolist()}"
+            )
+        packed = nn.utils.rnn.pack_padded_sequence(
+            x, lengths_cpu, batch_first=True, enforce_sorted=False
+        )
+        out, _ = self.lstm(packed)
+        out, _ = nn.utils.rnn.pad_packed_sequence(
+            out, batch_first=True, total_length=total_length
+        )
+        return self.out_dropout(out)
+
+
+class ConformerLiteBlock(nn.Module):
+    """TorchScript-safe Pre-LN Multi-Head Self-Attention + Conformer Depthwise Conv + FFN block."""
+
+    def __init__(
+        self,
+        d_model: int = 512,
+        num_heads: int = 8,
+        conv_kernel: int = 7,
+        dropout: float = 0.2,
+    ):
+        super().__init__()
+        if d_model % num_heads != 0:
+            raise ValueError(f"d_model ({d_model}) must be divisible by num_heads ({num_heads})")
+        self.d_model = int(d_model)
+        self.num_heads = int(num_heads)
+        self.head_dim = self.d_model // self.num_heads
+        self.scale = self.head_dim ** -0.5
+
+        # 1. Explicit QKV self-attention (PyTorch 1.13 Mobile Lite / TorchScript trace-safe)
+        self.attn_norm = nn.LayerNorm(self.d_model)
+        self.qkv = nn.Linear(self.d_model, self.d_model * 3)
+        self.attn_drop = nn.Dropout(dropout)
+        self.attn_proj = nn.Linear(self.d_model, self.d_model)
+        self.attn_out_drop = nn.Dropout(dropout)
+
+        # 2. Conformer-style local depthwise convolution with per-frame LayerNorm
+        # (strictly time-axis independent -> exact zero-padding invariance and zero BN jitter)
+        self.conv_norm = nn.LayerNorm(self.d_model)
+        self.conv_pw_in = nn.Linear(self.d_model, self.d_model * 2)
+        self.conv_dw = nn.Conv1d(
+            self.d_model,
+            self.d_model,
+            kernel_size=int(conv_kernel),
+            padding=int(conv_kernel) // 2,
+            groups=self.d_model,
+            bias=False,
+        )
+        self.conv_post_norm = nn.LayerNorm(self.d_model)
+        self.conv_pw_out = nn.Linear(self.d_model, self.d_model)
+        self.conv_drop = nn.Dropout(dropout)
+
+        # 3. Pre-LN Feed-Forward Network
+        self.ffn_norm = nn.LayerNorm(self.d_model)
+        self.ffn = nn.Sequential(
+            nn.Linear(self.d_model, self.d_model * 2),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(self.d_model * 2, self.d_model),
+            nn.Dropout(dropout),
+        )
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        valid_mask: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        # x: [B, T, D], valid_mask: Optional[[B, T, 1] bool]
+        bsz, steps, dim = x.shape
+
+        # Self-attention branch
+        h = self.attn_norm(x)
+        qkv = self.qkv(h).reshape(bsz, steps, 3, self.num_heads, self.head_dim)
+        qkv = qkv.permute(2, 0, 3, 1, 4)  # [3, B, H, T, head_dim]
+        q, k, v = qkv[0], qkv[1], qkv[2]
+        scores = torch.matmul(q, k.transpose(-2, -1)) * self.scale  # [B, H, T, T]
+        scores_f = scores.float()
+        if valid_mask is not None:
+            key_invalid = (~valid_mask.squeeze(-1)).unsqueeze(1).unsqueeze(2)  # [B, 1, 1, T]
+            scores_f = scores_f.masked_fill(key_invalid, -1e9)
+        attn = torch.softmax(scores_f, dim=-1).to(q.dtype)
+        attn = self.attn_drop(attn)
+        attn_out = torch.matmul(attn, v).transpose(1, 2).reshape(bsz, steps, dim)
+        attn_out = self.attn_out_drop(self.attn_proj(attn_out))
+        x = x + attn_out
+        if valid_mask is not None:
+            x = x * valid_mask.to(x.dtype)
+
+        # Local Conformer depthwise convolution branch
+        c = self.conv_pw_in(self.conv_norm(x))
+        c = F.glu(c, dim=-1)  # [B, T, D]
+        if valid_mask is not None:
+            c = c * valid_mask.to(c.dtype)
+        c = self.conv_dw(c.transpose(1, 2)).transpose(1, 2)
+        c = F.silu(self.conv_post_norm(c))
+        c = self.conv_drop(self.conv_pw_out(c))
+        x = x + c
+        if valid_mask is not None:
+            x = x * valid_mask.to(x.dtype)
+
+        # FFN branch
+        x = x + self.ffn(self.ffn_norm(x))
+        if valid_mask is not None:
+            x = x * valid_mask.to(x.dtype)
+        return x
+
+
+class TransformerSequenceContextHead(nn.Module):
+    """Conformer-lite global self-attention + local depthwise conv sequence head.
+
+    Matches ``SequenceContextHead``'s exact ``out_dim = 2 * hidden`` contract
+    (512 dims when ``hidden=256``), enforces strict zero-padding isolation when
+    ``lengths`` is provided during batched training/eval, and traces cleanly
+    for arbitrary variable-length single-clip mobile deployment (``lengths=None``).
+    """
+
+    def __init__(
+        self,
+        in_channels: int = 1024,
+        hidden: int = 256,
+        num_layers: int = 2,
+        dropout: float = 0.2,
+    ):
+        super().__init__()
+        if in_channels <= 0 or hidden <= 0 or num_layers <= 0:
+            raise ValueError("in_channels, hidden, and num_layers must be positive")
+        if not 0.0 <= dropout < 1.0:
+            raise ValueError("dropout must be in [0, 1)")
+        self.in_channels = int(in_channels)
+        self.hidden = int(hidden)
+        self.num_layers = int(num_layers)
+        self.dropout_rate = float(dropout)
+        self.out_dim = 2 * self.hidden
+
+        num_heads = 8
+        for candidate in (8, 4, 2, 1):
+            if self.out_dim % candidate == 0:
+                num_heads = candidate
+                break
+        self.num_heads = num_heads
+
+        self.in_proj = nn.Sequential(
+            nn.LayerNorm(self.in_channels),
+            nn.Linear(self.in_channels, self.out_dim),
+            nn.GELU(),
+            nn.Dropout(self.dropout_rate),
+        )
+        # Translation-invariant Conditional Positional Encoding (handles arbitrary T)
+        self.pos_conv = nn.Conv1d(
+            self.out_dim,
+            self.out_dim,
+            kernel_size=5,
+            padding=2,
+            groups=self.out_dim,
+        )
+        self.blocks = nn.ModuleList(
+            [
+                ConformerLiteBlock(
+                    d_model=self.out_dim,
+                    num_heads=self.num_heads,
+                    conv_kernel=7,
+                    dropout=self.dropout_rate,
+                )
+                for _ in range(self.num_layers)
+            ]
+        )
+        self.final_norm = nn.LayerNorm(self.out_dim)
+        self.out_dropout = nn.Dropout(self.dropout_rate)
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        lengths: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        # x: [B, T_out, in_channels]
+        valid_mask: Optional[torch.Tensor] = None
+        if lengths is not None:
+            total_length = x.shape[1]
+            lengths_dev = lengths.to(device=x.device, dtype=torch.int64)
+            if (lengths_dev <= 0).any() or (lengths_dev > total_length).any():
+                raise ValueError(
+                    f"sequence lengths must be in [1, {total_length}], got {lengths_dev.tolist()}"
+                )
+            positions = torch.arange(total_length, device=x.device).unsqueeze(0)
+            valid_mask = (positions < lengths_dev.unsqueeze(1)).unsqueeze(-1)  # [B, T, 1]
+
+        h = self.in_proj(x)
+        if valid_mask is not None:
+            h = h * valid_mask.to(h.dtype)
+        h = h + self.pos_conv(h.transpose(1, 2)).transpose(1, 2)
+        if valid_mask is not None:
+            h = h * valid_mask.to(h.dtype)
+
+        for block in self.blocks:
+            h = block(h, valid_mask=valid_mask)
+
+        h = self.out_dropout(self.final_norm(h))
+        if valid_mask is not None:
+            h = h * valid_mask.to(h.dtype)
+        return h
+
+
+class HolisticContextHead(nn.Module):
+    """Zero-initialized holistic77 spatial-anchor + 26-pt face + L-R asymmetry residual head.
+
+    Extracts scale-normalized hand-to-shoulder/nose/chin vectors, bimanual
+    relative vectors, 26-point facial/lip dynamics, and explicit detection
+    presence masks from ``[B, 3, T, 77, 1]`` streams, downsamples by 4x using
+    GroupNorm depthwise-separable Conv1d (matching ST-GCN's exact ``(T-1)//4+1``
+    length), concatenates ``left_hand - right_hand`` part asymmetry, and
+    projects into ``adapted_feat`` via a zero-initialized Linear layer so Step 0
+    preserves transferred E2 outputs bitwise while keeping non-zero weight grads.
+    """
+
+    RAW_DIM = 286
+
+    def __init__(
+        self,
+        part_dim: int = 768,
+        out_channels: int = 1024,
+        ctx_channels: int = 256,
+        asym_channels: int = 256,
+        dropout: float = 0.15,
+    ):
+        super().__init__()
+        if not 0.0 <= float(dropout) < 1.0:
+            raise ValueError("holistic context dropout must be in [0, 1)")
+        self.dropout_rate = float(dropout)
+
+        self.geom_stem = nn.Sequential(
+            nn.Conv1d(self.RAW_DIM, 192, kernel_size=1, bias=False),
+            nn.GroupNorm(16, 192),
+            nn.GELU(),
+            nn.Conv1d(192, 192, kernel_size=5, stride=2, padding=2, groups=192, bias=False),
+            nn.Conv1d(192, ctx_channels, kernel_size=1, bias=False),
+            nn.GroupNorm(16, ctx_channels),
+            nn.GELU(),
+            nn.Dropout(self.dropout_rate),
+            nn.Conv1d(ctx_channels, ctx_channels, kernel_size=5, stride=2, padding=2, groups=ctx_channels, bias=False),
+            nn.Conv1d(ctx_channels, ctx_channels, kernel_size=1, bias=False),
+            nn.GroupNorm(16, ctx_channels),
+            nn.GELU(),
+            nn.Dropout(self.dropout_rate),
+        )
+        self.asym_norm = nn.LayerNorm(part_dim)
+        self.asym_proj = nn.Sequential(
+            nn.Linear(part_dim, asym_channels),
+            nn.GELU(),
+            nn.Dropout(self.dropout_rate),
+        )
+        fused_dim = ctx_channels + asym_channels
+        self.fuse_norm = nn.LayerNorm(fused_dim)
+        self.out_proj = nn.Linear(fused_dim, out_channels)
+        nn.init.zeros_(self.out_proj.weight)
+        nn.init.zeros_(self.out_proj.bias)
+
+    @staticmethod
+    def _extract_frame_features(joints: torch.Tensor, motion: torch.Tensor) -> torch.Tensor:
+        # joints, motion: [B, 3, T, 77, 1] -> squeeze last axis -> [B, 3, T, 77]
+        j = joints.squeeze(-1)
+        m = motion.squeeze(-1)
+        bsz, _, steps, _ = j.shape
+
+        body_j = j[:, :, :, 0:9]
+        body_m = m[:, :, :, 0:9]
+        lh_j = j[:, :, :, 9:30]
+        rh_j = j[:, :, :, 30:51]
+        face_j = j[:, :, :, 51:77]
+        face_m = m[:, :, :, 51:77]
+
+        body_valid = (body_j.abs().sum(dim=(1, 3), keepdim=True) > 1e-6).squeeze(-1).to(j.dtype)   # [B, 1, T]
+        lh_valid = (lh_j.abs().sum(dim=(1, 3), keepdim=True) > 1e-6).squeeze(-1).to(j.dtype)       # [B, 1, T]
+        rh_valid = (rh_j.abs().sum(dim=(1, 3), keepdim=True) > 1e-6).squeeze(-1).to(j.dtype)       # [B, 1, T]
+        face_valid = (face_j.abs().sum(dim=(1, 3), keepdim=True) > 1e-6).squeeze(-1).to(j.dtype)   # [B, 1, T]
+
+        # Torso reference: shoulder midpoint & clamped 2D shoulder width
+        shoulder_mid = 0.5 * (j[:, :, :, 1] + j[:, :, :, 2])  # [B, 3, T]
+        shoulder_vec = j[:, :, :, 1] - j[:, :, :, 2]
+        shoulder_scale = torch.sqrt(
+            (shoulder_vec[:, :2, :] ** 2).sum(dim=1, keepdim=True) + 1e-4
+        ).clamp(min=0.08)  # [B, 1, T]
+
+        # 5 key hand landmarks: wrist, thumb, index, middle, pinky tips
+        kl = j[:, :, :, [9, 13, 17, 21, 29]]   # [B, 3, T, 5]
+        kr = j[:, :, :, [30, 34, 38, 42, 50]]  # [B, 3, T, 5]
+
+        sm_exp = shoulder_mid.unsqueeze(-1)
+        sc_exp = shoulder_scale.unsqueeze(-1)
+        kl_rel_sh = ((kl - sm_exp) / sc_exp) * (lh_valid * body_valid).unsqueeze(-1)
+        kr_rel_sh = ((kr - sm_exp) / sc_exp) * (rh_valid * body_valid).unsqueeze(-1)
+        bimanual = ((kl - kr) / sc_exp) * (lh_valid * rh_valid).unsqueeze(-1)
+
+        # Wrist + index tip relative to nose (idx 0) and chin (idx 76)
+        kl2 = j[:, :, :, [9, 17]]
+        kr2 = j[:, :, :, [30, 38]]
+        nose = j[:, :, :, 0:1]
+        chin = j[:, :, :, 76:77]
+        kl_nose = ((kl2 - nose) / sc_exp) * (lh_valid * body_valid).unsqueeze(-1)
+        kr_nose = ((kr2 - nose) / sc_exp) * (rh_valid * body_valid).unsqueeze(-1)
+        kl_chin = ((kl2 - chin) / sc_exp) * (lh_valid * face_valid).unsqueeze(-1)
+        kr_chin = ((kr2 - chin) / sc_exp) * (rh_valid * face_valid).unsqueeze(-1)
+
+        # Normalized upper-body pose & motion
+        body_norm = ((body_j - sm_exp) / sc_exp) * body_valid.unsqueeze(-1)
+        body_mot = (body_m / sc_exp) * body_valid.unsqueeze(-1)
+
+        # Normalized 26-pt face & mouth aperture features (nose tip = local 13 -> global 64)
+        face_nose = face_j[:, :, :, 13:14]
+        eye_vec = face_j[:, :, :, 7] - face_j[:, :, :, 12]  # outer eye corners 33 vs 263
+        face_scale = torch.sqrt(
+            (eye_vec[:, :2, :] ** 2).sum(dim=1, keepdim=True) + 1e-4
+        ).clamp(min=0.03)
+        fsc_exp = face_scale.unsqueeze(-1)
+        face_norm = ((face_j - face_nose) / fsc_exp) * face_valid.unsqueeze(-1)
+        face_mot = (face_m / fsc_exp) * face_valid.unsqueeze(-1)
+
+        # Explicit mouth opening ratios: vertical outer (18 vs 20), horizontal outer (17 vs 19), inner width (21 vs 22)
+        lip_v = torch.sqrt(((face_j[:, :, :, 18] - face_j[:, :, :, 20]) ** 2).sum(dim=1, keepdim=True) + 1e-6) / face_scale
+        lip_h = torch.sqrt(((face_j[:, :, :, 17] - face_j[:, :, :, 19]) ** 2).sum(dim=1, keepdim=True) + 1e-6) / face_scale
+        lip_in = torch.sqrt(((face_j[:, :, :, 21] - face_j[:, :, :, 22]) ** 2).sum(dim=1, keepdim=True) + 1e-6) / face_scale
+        mouth_ratios = torch.cat([lip_v, lip_h, lip_in], dim=1) * face_valid  # [B, 3, T]
+
+        def flat_v(t: torch.Tensor) -> torch.Tensor:
+            # [B, 3, T, V] -> [B, 3*V, T]
+            return t.permute(0, 1, 3, 2).reshape(bsz, -1, steps)
+
+        raw = torch.cat(
+            [
+                body_valid,
+                lh_valid,
+                rh_valid,
+                face_valid,
+                flat_v(kl_rel_sh),   # 15
+                flat_v(kr_rel_sh),   # 15
+                flat_v(kl_nose),     # 6
+                flat_v(kr_nose),     # 6
+                flat_v(kl_chin),     # 6
+                flat_v(kr_chin),     # 6
+                flat_v(bimanual),    # 15
+                flat_v(body_norm),   # 27
+                flat_v(body_mot),    # 27
+                flat_v(face_norm),   # 78
+                flat_v(face_mot),    # 78
+                mouth_ratios,        # 3
+            ],
+            dim=1,
+        )
+        return raw.clamp(min=-15.0, max=15.0)
+
+    def forward(
+        self,
+        joints: torch.Tensor,
+        motion: torch.Tensor,
+        part_features: Dict[str, torch.Tensor],
+    ) -> torch.Tensor:
+        raw = self._extract_frame_features(joints, motion)
+        geom_seq = self.geom_stem(raw).permute(0, 2, 1)  # [B, T_out, ctx_channels]
+        asym_diff = part_features["left_hand"] - part_features["right_hand"]
+        asym_seq = self.asym_proj(self.asym_norm(asym_diff))  # [B, T_out, asym_channels]
+        fused = self.fuse_norm(torch.cat([geom_seq, asym_seq], dim=-1))
+        return self.out_proj(fused)
+
+
 class CSLTModel(nn.Module):
     """
     CSLTModel 类 (nn.Module)：
@@ -174,6 +572,12 @@ class CSLTModel(nn.Module):
         temporal_adapter_type="legacy",
         temporal_adapter_bottleneck_channels=256,
         temporal_adapter_dropout=0.1,
+        sequence_head="none",
+        seq_hidden=256,
+        seq_layers=2,
+        seq_dropout=0.2,
+        holistic_context_head="none",
+        holistic_context_dropout=0.15,
     ):
         super().__init__()
         self.encoder = encoder
@@ -195,6 +599,51 @@ class CSLTModel(nn.Module):
                 "'residual_multiscale'"
             )
         self.ctc_head = CTCHead(in_channels=out_channels, num_classes=num_classes)
+        self.supports_output_lengths = True
+        self.sequence_head_type = str(sequence_head)
+        self.seq_hidden = int(seq_hidden)
+        self.seq_layers = int(seq_layers)
+        self.seq_dropout = float(seq_dropout)
+        if self.sequence_head_type == "none":
+            self.sequence_head = None
+            self.seq_ctc_head = None
+        elif self.sequence_head_type == "bilstm":
+            self.sequence_head = SequenceContextHead(
+                in_channels=out_channels,
+                hidden=self.seq_hidden,
+                num_layers=self.seq_layers,
+                dropout=self.seq_dropout,
+            )
+            self.seq_ctc_head = CTCHead(
+                in_channels=self.sequence_head.out_dim,
+                num_classes=num_classes,
+            )
+        elif self.sequence_head_type == "transformer":
+            self.sequence_head = TransformerSequenceContextHead(
+                in_channels=out_channels,
+                hidden=self.seq_hidden,
+                num_layers=self.seq_layers,
+                dropout=self.seq_dropout,
+            )
+            self.seq_ctc_head = CTCHead(
+                in_channels=self.sequence_head.out_dim,
+                num_classes=num_classes,
+            )
+        else:
+            raise ValueError("sequence_head must be 'none', 'bilstm', or 'transformer'")
+
+        self.holistic_context_head_type = str(holistic_context_head)
+        self.holistic_context_dropout = float(holistic_context_dropout)
+        if self.holistic_context_head_type == "none":
+            self.holistic_context_head = None
+        elif self.holistic_context_head_type == "geom_asym":
+            self.holistic_context_head = HolisticContextHead(
+                part_dim=in_channels,
+                out_channels=out_channels,
+                dropout=self.holistic_context_dropout,
+            )
+        else:
+            raise ValueError("holistic_context_head must be 'none' or 'geom_asym'")
         
         self.use_translation_decoder = use_translation_decoder
         self.translation_decoder = None
@@ -214,6 +663,12 @@ class CSLTModel(nn.Module):
         params = list(self.encoder.parameters()) + \
                  list(self.temporal_adapter.parameters()) + \
                  list(self.ctc_head.parameters())
+        if self.sequence_head is not None:
+            params.extend(self.sequence_head.parameters())
+        if self.seq_ctc_head is not None:
+            params.extend(self.seq_ctc_head.parameters())
+        if self.holistic_context_head is not None:
+            params.extend(self.holistic_context_head.parameters())
         if self.use_translation_decoder and self.translation_decoder is not None:
             params.extend(self.translation_decoder.get_trainable_params())
         
@@ -227,7 +682,8 @@ class CSLTModel(nn.Module):
         decoder_input_ids: Optional[torch.Tensor] = None,
         decoder_attention_mask: Optional[torch.Tensor] = None,
         translation_labels: Optional[torch.Tensor] = None,
-        encoder_attention_mask: Optional[torch.Tensor] = None
+        encoder_attention_mask: Optional[torch.Tensor] = None,
+        output_lengths: Optional[torch.Tensor] = None,
     ) -> Dict[str, Any]:
         # 获取拼接时序特征 [B, T, in_channels] (默认 in_channels = 768)
         branch_features = None
@@ -271,14 +727,29 @@ class CSLTModel(nn.Module):
             )
         # 时序下采样和特征映射 [B, T_out, out_channels] (默认 out_channels = 1024)
         adapted_feat = self.temporal_adapter(feat)
+        if self.holistic_context_head is not None:
+            if part_features is None:
+                raise ValueError("holistic_context_head requires a FourPart holistic77 encoder")
+            adapted_feat = adapted_feat + self.holistic_context_head(joints, motion, part_features)
         # 获取 CTC 预测 logits [B, T_out, num_classes] (默认 num_classes = 2005)
-        ctc_logits = self.ctc_head(adapted_feat)
+        if self.sequence_head is not None:
+            conv_logits = self.ctc_head(adapted_feat)
+            seq_feat = self.sequence_head(adapted_feat, lengths=output_lengths)
+            ctc_logits = self.seq_ctc_head(seq_feat)
+        else:
+            conv_logits = None
+            seq_feat = None
+            ctc_logits = self.ctc_head(adapted_feat)
         
         output_dict = {
             "encoder_feat": feat,
             "adapted_feat": adapted_feat,
             "ctc_logits": ctc_logits
         }
+        if conv_logits is not None:
+            output_dict["conv_logits"] = conv_logits
+        if seq_feat is not None:
+            output_dict["seq_feat"] = seq_feat
         if branch_features is not None:
             output_dict["branch_features"] = branch_features
         if part_features is not None:

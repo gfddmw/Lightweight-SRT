@@ -30,9 +30,12 @@ from src.student_model.architecture.four_part_stgcn import (
     FourPartMultiStreamSTGCN,
     FourPartStreamSTGCN,
 )
+from src.student_model.architecture.holistic_early_fusion import HolisticEarlyFusionEncoder
 from src.student_model.architecture.cslt_model import CSLTModel
 from src.student_model.evaluation.ctc_decoder import (
+    KneserNeyLanguageModel,
     NGramLanguageModel,
+    build_train_gloss_lm,
     ctc_prefix_beam_decode,
 )
 
@@ -111,6 +114,46 @@ def set_holistic77_residual_scale(model, scale):
     return matched
 
 
+HOLISTIC_PART_SCALES = {
+    'hands': (0.0, 0.0),
+    'hands_body': (1.0, 0.0),
+    'hands_face': (0.0, 1.0),
+    'all': (1.0, 1.0),
+}
+
+
+def resolve_holistic_parts_mode(
+    requested_mode,
+    skeleton_layout,
+    run_metadata=None,
+):
+    """Resolve an explicit part mode or restore it from run metadata."""
+    run_metadata = run_metadata or {}
+    if requested_mode == 'auto':
+        mode = run_metadata.get('holistic_parts', 'all')
+    else:
+        mode = requested_mode
+    if mode not in HOLISTIC_PART_SCALES:
+        raise ValueError(f'Invalid holistic part mode: {mode}')
+    if skeleton_layout != 'holistic77' and mode != 'all':
+        raise ValueError('non-default holistic parts require holistic77')
+    return mode
+
+
+def set_holistic77_part_mode(model, mode):
+    """Apply independent body/face scales to every four-part stream."""
+    if mode not in HOLISTIC_PART_SCALES:
+        raise ValueError(f'Invalid holistic part mode: {mode}')
+    body_scale, face_scale = HOLISTIC_PART_SCALES[mode]
+    matched = 0
+    for module in model.modules():
+        if isinstance(module, FourPartStreamSTGCN):
+            module.body_scale = body_scale
+            module.face_scale = face_scale
+            matched += 1
+    return matched
+
+
 def resolve_temporal_adapter_config(
     requested_type,
     checkpoint_state=None,
@@ -168,6 +211,136 @@ def resolve_temporal_adapter_config(
     }
 
 
+def resolve_sequence_head_config(
+    requested_type='auto',
+    checkpoint_state=None,
+    run_metadata=None,
+    requested_hidden=None,
+    requested_layers=None,
+    requested_dropout=None,
+):
+    """Resolve optional sequence context head from checkpoint keys or metadata."""
+    valid_types = {'auto', 'none', 'bilstm', 'transformer'}
+    if requested_type not in valid_types:
+        raise ValueError(f"Unsupported sequence head: {requested_type}")
+
+    checkpoint_state = checkpoint_state or {}
+    run_metadata = run_metadata or {}
+    has_bilstm_keys = any(
+        key.startswith('sequence_head.lstm.')
+        for key in checkpoint_state
+    )
+    has_transformer_keys = any(
+        key.startswith('sequence_head.blocks.')
+        for key in checkpoint_state
+    )
+    metadata_type = run_metadata.get('sequence_head')
+    if requested_type == 'auto':
+        if checkpoint_state:
+            if has_transformer_keys:
+                seq_type = 'transformer'
+            elif has_bilstm_keys:
+                seq_type = 'bilstm'
+            else:
+                seq_type = 'none'
+        elif metadata_type in valid_types - {'auto'}:
+            seq_type = metadata_type
+        else:
+            seq_type = 'none'
+    else:
+        seq_type = requested_type
+
+    hidden = requested_hidden
+    if hidden is None and seq_type == 'bilstm':
+        w_key = 'sequence_head.lstm.weight_ih_l0'
+        if w_key in checkpoint_state:
+            hidden = int(checkpoint_state[w_key].shape[0] // 4)
+    elif hidden is None and seq_type == 'transformer':
+        w_key = 'sequence_head.blocks.0.qkv.weight'
+        if w_key in checkpoint_state:
+            hidden = int(checkpoint_state[w_key].shape[1] // 2)
+    if hidden is None:
+        hidden = int(run_metadata.get('seq_hidden', 256))
+
+    layers = requested_layers
+    if layers is None and seq_type == 'bilstm':
+        inferred_layers = 0
+        while f'sequence_head.lstm.weight_ih_l{inferred_layers}' in checkpoint_state:
+            inferred_layers += 1
+        if inferred_layers > 0:
+            layers = inferred_layers
+    elif layers is None and seq_type == 'transformer':
+        inferred_layers = 0
+        while f'sequence_head.blocks.{inferred_layers}.qkv.weight' in checkpoint_state:
+            inferred_layers += 1
+        if inferred_layers > 0:
+            layers = inferred_layers
+    if layers is None:
+        layers = int(run_metadata.get('seq_layers', 2))
+
+    dropout = requested_dropout
+    if dropout is None:
+        dropout = float(run_metadata.get('seq_dropout', 0.2))
+
+    if hidden <= 0 or layers <= 0:
+        raise ValueError('seq_hidden and seq_layers must be positive')
+    if not 0 <= dropout < 1:
+        raise ValueError('seq_dropout must be in [0, 1)')
+    return {
+        'type': seq_type,
+        'hidden': hidden,
+        'layers': layers,
+        'dropout': dropout,
+    }
+
+
+def resolve_holistic_context_head_config(
+    requested_type='auto',
+    checkpoint_state=None,
+    run_metadata=None,
+    requested_dropout=None,
+):
+    """Resolve optional holistic77 context residual head from checkpoint or metadata."""
+    valid_types = {'auto', 'none', 'geom_asym'}
+    if requested_type not in valid_types:
+        raise ValueError(f"Unsupported holistic context head: {requested_type}")
+
+    checkpoint_state = checkpoint_state or {}
+    run_metadata = run_metadata or {}
+    has_ctx_keys = any(
+        key.startswith('holistic_context_head.')
+        for key in checkpoint_state
+    )
+    metadata_type = run_metadata.get('holistic_context_head')
+    if requested_type == 'auto':
+        if checkpoint_state:
+            ctx_type = 'geom_asym' if has_ctx_keys else 'none'
+        elif metadata_type in valid_types - {'auto'}:
+            ctx_type = metadata_type
+        else:
+            ctx_type = 'none'
+    else:
+        ctx_type = requested_type
+
+    dropout = requested_dropout
+    if dropout is None:
+        dropout = float(run_metadata.get('holistic_context_dropout', 0.15))
+    if not 0 <= dropout < 1:
+        raise ValueError('holistic_context_dropout must be in [0, 1)')
+    return {
+        'type': ctx_type,
+        'dropout': dropout,
+    }
+
+
+def resolve_encoder_arch(checkpoint_state=None, run_metadata=None):
+    checkpoint_state = checkpoint_state or {}
+    run_metadata = run_metadata or {}
+    if any(k.startswith('encoder.hand_stem.') for k in checkpoint_state):
+        return 'holistic_early_fusion'
+    return run_metadata.get('encoder_arch', 'stgcn')
+
+
 def prepare_evaluation_input(batch, device, skeleton_layout="hand42"):
     """Prepare student inputs without depending on training-only teacher data."""
     joints = batch["joints"]
@@ -214,6 +387,8 @@ def prepare_evaluation_input(batch, device, skeleton_layout="hand42"):
 class FrameLogitEnsemble(nn.Module):
     """Combine compatible CTC models using weighted frame log-probabilities."""
 
+    supports_output_lengths = True
+
     def __init__(self, models, weights=None):
         super().__init__()
         models = list(models)
@@ -240,11 +415,19 @@ class FrameLogitEnsemble(nn.Module):
             weight_tensor / weight_tensor.sum(),
         )
 
-    def forward(self, joints, bones, motion):
+    def forward(self, joints, bones, motion, output_lengths=None):
         combined = None
         expected_shape = None
         for index, member in enumerate(self.models):
-            outputs = member(joints=joints, bones=bones, motion=motion)
+            if output_lengths is not None and getattr(member, "supports_output_lengths", False):
+                outputs = member(
+                    joints=joints,
+                    bones=bones,
+                    motion=motion,
+                    output_lengths=output_lengths,
+                )
+            else:
+                outputs = member(joints=joints, bones=bones, motion=motion)
             if "ctc_logits" not in outputs:
                 raise ValueError(
                     f"ensemble member {index} did not return ctc_logits"
@@ -312,11 +495,40 @@ def ctc_greedy_decode(ctc_logits, input_lengths, blank_id=2004):
     return decoded_sentences
 
 
+def replace_batchnorm_statistics(model, source_state):
+    """Copy only BN running buffers, validating the whole swap before mutation.
+
+    Affine weights/biases and all non-BN tensors are left untouched. The source
+    dictionary is read-only; no checkpoint is saved by this operation.
+    """
+    copies = []
+    for name, module in model.named_modules():
+        if not isinstance(module, nn.modules.batchnorm._BatchNorm):
+            continue
+        for field in ('running_mean', 'running_var', 'num_batches_tracked'):
+            target = getattr(module, field)
+            if target is None:
+                continue
+            key = f'{name}.{field}' if name else field
+            source = source_state.get(key)
+            if (not isinstance(source, torch.Tensor) or source.shape != target.shape
+                    or source.dtype != target.dtype or not torch.isfinite(source).all()):
+                raise ValueError(f'Invalid or missing BN statistic: {key}')
+            if field in ('running_var', 'num_batches_tracked') and (source < 0).any():
+                raise ValueError(f'Negative BN statistic: {key}')
+            copies.append((key, target, source))
+    with torch.no_grad():
+        for _, target, source in copies:
+            target.copy_(source)
+    return [key for key, _, _ in copies]
+
+
 def evaluate_model(model, dataloader, device, id_to_gloss, fp16=False,
                    show_progress=True, description="Evaluating",
                    decoder="greedy", decoder_options=None,
                    skeleton_layout="hand42",
-                   ctc_temperature=1.0, ctc_blank_bias=0.0):
+                   ctc_temperature=1.0, ctc_blank_bias=0.0,
+                   prediction_records=None):
     """Evaluate an in-memory CSLT model and restore its previous mode."""
     was_training = model.training
     model.eval()
@@ -339,8 +551,17 @@ def evaluate_model(model, dataloader, device, id_to_gloss, fp16=False,
                         skeleton_layout=skeleton_layout,
                     )
                 )
+                output_lengths = (input_lengths - 1) // 4 + 1
                 with torch.amp.autocast(device_type="cuda", enabled=fp16):
-                    outputs = model(joints=joints, bones=bones, motion=motion)
+                    if getattr(model, "supports_output_lengths", False):
+                        outputs = model(
+                            joints=joints,
+                            bones=bones,
+                            motion=motion,
+                            output_lengths=output_lengths,
+                        )
+                    else:
+                        outputs = model(joints=joints, bones=bones, motion=motion)
                     ctc_logits = outputs["ctc_logits"]
                     ctc_logits = calibrate_ctc_logits(
                         ctc_logits,
@@ -385,6 +606,14 @@ def evaluate_model(model, dataloader, device, id_to_gloss, fp16=False,
                         ]
                         all_hypotheses_ids[key].append(pred_seq)
                         all_hypotheses_words[key].append(pred_words)
+                        if prediction_records is not None and key == 'primary':
+                            from src.student_model.evaluation.error_analysis import sentence_errors
+                            if 'vids' not in batch:
+                                raise ValueError('Prediction export requires batch vids')
+                            prediction_records.append(sentence_errors(
+                                batch['vids'][index], true_seq, pred_seq, id_to_gloss,
+                                int(input_lengths[index].item()),
+                            ))
     finally:
         model.train(was_training)
 
@@ -499,6 +728,15 @@ def main():
         default=None,
         help='Override residual adapter bottleneck channels',
     )
+    parser.add_argument(
+        '--sequence_head',
+        choices=('auto', 'none', 'bilstm', 'transformer'),
+        default='auto',
+        help='Optional sequence head; auto detects it from checkpoint/metadata (default: auto)',
+    )
+    parser.add_argument('--seq_hidden', type=int, default=None)
+    parser.add_argument('--seq_layers', type=int, default=None)
+    parser.add_argument('--seq_dropout', type=float, default=None)
     parser.add_argument('--decoder', choices=('greedy', 'beam'), default='greedy',
                         help='CTC decoding strategy: greedy or beam')
     parser.add_argument('--beam_width', type=int, default=10,
@@ -507,6 +745,10 @@ def main():
                         help='Candidate classes per frame for beam decoding (default: 25)')
     parser.add_argument('--lm_order', type=int, default=2,
                         help='Gloss n-gram order trained from the train split (default: 2)')
+    parser.add_argument('--lm_smoothing', choices=('additive', 'kneser_ney'), default='additive',
+                        help='Smoothing type for the gloss n-gram LM (default: additive)')
+    parser.add_argument('--lm_discount', type=float, default=0.75,
+                        help='Discount in (0, 1) when --lm_smoothing kneser_ney (default: 0.75)')
     parser.add_argument('--lm_alpha', type=float, default=0.1,
                         help='Additive smoothing for the gloss n-gram LM (default: 0.1)')
     parser.add_argument('--lm_weight', type=float, default=0.0,
@@ -530,6 +772,15 @@ def main():
         type=float,
         default=1.0,
         help='Inference-time body/face residual multiplier (default: 1.0)',
+    )
+    parser.add_argument(
+        '--holistic_parts',
+        choices=('auto', 'hands', 'hands_body', 'hands_face', 'all'),
+        default='auto',
+        help=(
+            'Body/face branches used for holistic77; auto restores the '
+            'training mode from run metadata (default: auto)'
+        ),
     )
 
     args = parser.parse_args()
@@ -596,21 +847,22 @@ def main():
         }
         language_model = None
         if args.lm_weight > 0:
+            if args.lm_smoothing == 'kneser_ney' and not (0.0 < args.lm_discount < 1.0):
+                raise ValueError('--lm_discount must be in (0, 1)')
             with open(args.global_index_path, 'r', encoding='utf-8') as file:
                 global_index = json.load(file)
-            train_sequences = [
-                metadata['gloss_ids']
-                for metadata in global_index.values()
-                if metadata.get('subset') == 'train'
-            ]
-            language_model = NGramLanguageModel.from_sequences(
-                train_sequences,
+            language_model = build_train_gloss_lm(
+                global_index,
                 order=args.lm_order,
+                smoothing=args.lm_smoothing,
+                discount=args.lm_discount,
                 alpha=args.lm_alpha,
+                vocab_tokens=allowed_token_ids,
             )
+            train_count = sum(1 for m in global_index.values() if m.get('subset') == 'train' and m.get('gloss_ids'))
             print(
-                f"Loaded {args.lm_order}-gram gloss LM from "
-                f"{len(train_sequences)} training sentences"
+                f"Loaded {args.lm_order}-gram ({args.lm_smoothing}) gloss LM from "
+                f"{train_count} training sentences"
             )
         decoder_options = {
             'beam_width': args.beam_width,
@@ -631,6 +883,11 @@ def main():
         requested_layout=args.skeleton_layout,
         requested_dir=args.skeleton_dir,
         requested_hand42_dir=args.hand42_skeleton_dir,
+        run_metadata=run_metadata,
+    )
+    holistic_parts_mode = resolve_holistic_parts_mode(
+        requested_mode=args.holistic_parts,
+        skeleton_layout=skeleton_config['layout'],
         run_metadata=run_metadata,
     )
 
@@ -697,7 +954,23 @@ def main():
         requested_dropout=args.temporal_adapter_dropout,
         requested_bottleneck=args.temporal_adapter_bottleneck,
     )
-    if skeleton_config['layout'] == 'holistic77':
+    seq_config = resolve_sequence_head_config(
+        requested_type=args.sequence_head,
+        checkpoint_state=checkpoint_state,
+        run_metadata=run_metadata,
+        requested_hidden=args.seq_hidden,
+        requested_layers=args.seq_layers,
+        requested_dropout=args.seq_dropout,
+    )
+    ctx_config = resolve_holistic_context_head_config(
+        requested_type='auto',
+        checkpoint_state=checkpoint_state,
+        run_metadata=run_metadata,
+    )
+    encoder_arch = resolve_encoder_arch(checkpoint_state=checkpoint_state, run_metadata=run_metadata)
+    if encoder_arch == 'holistic_early_fusion':
+        encoder = HolisticEarlyFusionEncoder(in_channels=3, out_channels=768)
+    elif skeleton_config['layout'] == 'holistic77':
         encoder = FourPartMultiStreamSTGCN(
             num_class=10,
             in_channels=3,
@@ -720,6 +993,12 @@ def main():
         temporal_adapter_type=adapter_config['type'],
         temporal_adapter_bottleneck_channels=adapter_config['bottleneck_channels'],
         temporal_adapter_dropout=adapter_config['dropout'],
+        sequence_head=seq_config['type'],
+        seq_hidden=seq_config['hidden'],
+        seq_layers=seq_config['layers'],
+        seq_dropout=seq_config['dropout'],
+        holistic_context_head=ctx_config['type'],
+        holistic_context_dropout=ctx_config['dropout'],
     )
     print(
         f"Skeleton layout: {skeleton_config['layout']} "
@@ -762,6 +1041,10 @@ def main():
         model,
         args.residual_scale,
     )
+    part_stream_count = set_holistic77_part_mode(
+        model,
+        holistic_parts_mode,
+    )
     if residual_stream_count == 0 and args.residual_scale != 1.0:
         raise ValueError(
             '--residual_scale requires a holistic77 residual model'
@@ -770,6 +1053,10 @@ def main():
         print(
             f'Holistic77 residual scale: {args.residual_scale:g} '
             f'({residual_stream_count} streams)'
+        )
+        print(
+            f'Holistic77 parts: {holistic_parts_mode} '
+            f'({part_stream_count} streams)'
         )
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -808,8 +1095,17 @@ def main():
             )
             
             # 前向计算
+            output_lengths = (input_lengths - 1) // 4 + 1
             with torch.amp.autocast(device_type="cuda", enabled=args.fp16):
-                outputs = model(joints=joints, bones=bones, motion=motion)
+                if getattr(model, "supports_output_lengths", False):
+                    outputs = model(
+                        joints=joints,
+                        bones=bones,
+                        motion=motion,
+                        output_lengths=output_lengths,
+                    )
+                else:
+                    outputs = model(joints=joints, bones=bones, motion=motion)
                 ctc_logits = outputs["ctc_logits"]
                 ctc_logits = calibrate_ctc_logits(
                     ctc_logits,

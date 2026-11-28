@@ -10,6 +10,53 @@ from src.common.datasets.cslt_dataset import CSLTDataset, cslt_collate_fn
 
 
 class CSLTDatasetCacheOverrideTest(unittest.TestCase):
+    def test_fused_and_hand_teacher_logits_are_loaded_and_padded_separately(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            skeleton = root / "skeleton.npy"
+            fused_dir = root / "fused" / "logits"
+            hand_dir = root / "hand" / "logits"
+            fused_dir.mkdir(parents=True)
+            hand_dir.mkdir(parents=True)
+            np.save(skeleton, np.zeros((12, 42, 9), dtype=np.float32))
+            np.save(fused_dir / "sample.npy", np.full((3, 2005), 7.0, dtype=np.float32))
+            np.save(hand_dir / "sample.npy", np.full((3, 2005), 9.0, dtype=np.float32))
+            index_path = root / "index.json"
+            index_path.write_text(
+                json.dumps(
+                    {
+                        "sample": {
+                            "subset": "train",
+                            "skeleton": str(skeleton),
+                            "gloss_ids": [4],
+                            "sentence_ids_word": [1],
+                            "sentence_ids_char": [1],
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            dataset = CSLTDataset(
+                global_index_path=str(index_path),
+                subset="train",
+                load_teacher=False,
+                teacher_logits_dir=str(fused_dir),
+                load_teacher_logits=True,
+                hand_teacher_logits_dir=str(hand_dir),
+                load_hand_teacher_logits=True,
+                teacher_num_classes=2005,
+            )
+            sample = dataset._load_sample(0)
+            batch = cslt_collate_fn([sample])
+
+            self.assertEqual(tuple(batch["teacher_logits"].shape), (1, 3, 2005))
+            self.assertEqual(tuple(batch["hand_teacher_logits"].shape), (1, 3, 2005))
+            self.assertEqual(batch["teacher_lengths"].tolist(), [3])
+            self.assertEqual(batch["hand_teacher_lengths"].tolist(), [3])
+            self.assertEqual(batch["teacher_logits"][0, 0, 0].item(), 7.0)
+            self.assertEqual(batch["hand_teacher_logits"][0, 0, 0].item(), 9.0)
+
     def test_teacher_cache_directories_override_index_paths(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -335,6 +382,49 @@ class CSLTDatasetCacheOverrideTest(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "expected 77"):
                 dataset._load_sample(0)
+
+    def test_cache_limit_zero_and_eviction_on_sync_miss(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            index = {}
+            for i in range(3):
+                p = root / f"s{i}.npy"
+                np.save(p, np.full((4, 42, 9), float(i), dtype=np.float32))
+                index[f"s{i}"] = {
+                    "subset": "train",
+                    "skeleton": str(p),
+                    "gloss_ids": [4],
+                    "sentence_ids_word": [1],
+                    "sentence_ids_char": [1],
+                }
+            index_path = root / "index.json"
+            index_path.write_text(json.dumps(index), encoding="utf-8")
+
+            ds0 = CSLTDataset(
+                global_index_path=str(index_path),
+                subset="train",
+                load_teacher=False,
+                cache_limit=0,
+            )
+            for i in range(3):
+                item = ds0[i]
+                self.assertEqual(item["joints"][0, 0, 0].item(), float(i))
+            self.assertEqual(len(ds0.cache), 0)
+            self.assertIsNone(ds0.executor)
+
+            ds1 = CSLTDataset(
+                global_index_path=str(index_path),
+                subset="train",
+                load_teacher=False,
+                cache_limit=1,
+            )
+            try:
+                for i in range(3):
+                    _ = ds1[i]
+                    self.assertLessEqual(len(ds1.cache), 1)
+            finally:
+                if ds1.executor is not None:
+                    ds1.executor.shutdown(wait=True)
 
 
 if __name__ == "__main__":

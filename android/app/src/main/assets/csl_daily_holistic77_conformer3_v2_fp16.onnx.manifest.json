@@ -1,0 +1,28 @@
+{
+  "schema_version": 3,
+  "runtime": "onnxruntime_mobile",
+  "precision": "fp16",
+  "model_asset": "csl_daily_holistic77_conformer3_v2_fp16.onnx",
+  "model_sha256": "876653b2306c896cfdaa9dc32efabe8c5050dee693e876856520961bdade6040",
+  "model_bytes": 49478562,
+  "fp32_bytes": 97685338,
+  "source_checkpoint_sha256": "fea9917f7d170ddd2a89403fc97cc203e81291ca45a7d5e065dccdfebd9b009a",
+  "dev20_parity": {
+    "fp32_max_abs_diff": 0.0,
+    "fp32_greedy_mismatches": 0,
+    "fp16_max_abs_diff": 0.0,
+    "fp16_greedy_mismatches": 0,
+    "desktop_4t_fp32_mean_ms": NaN,
+    "desktop_4t_fp16_mean_ms": NaN
+  },
+  "decoder": {
+    "type": "ctc_prefix_beam",
+    "blank_id": 2004,
+    "token_min_id": 4,
+    "token_max_id": 2003,
+    "temperature": 1.8,
+    "blank_bias": -0.3,
+    "beam_width": 10,
+    "token_top_k": 12
+  }
+}

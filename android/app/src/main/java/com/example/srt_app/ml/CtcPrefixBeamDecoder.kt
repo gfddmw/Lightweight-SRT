@@ -2,7 +2,6 @@ package com.example.srt_app.ml
 
 import kotlin.math.exp
 import kotlin.math.ln
-import kotlin.math.max
 
 internal data class CtcDecoderConfig(
     val blankId: Int,
@@ -25,17 +24,66 @@ internal data class CtcDecoderConfig(
 internal data class CtcDecodeResult(
     val tokenIds: List<Int>,
     val confidence: Float,
+    val alternatives: List<CtcDecodeAlternative> = emptyList(),
 )
 
+internal data class CtcDecodeAlternative(
+    val tokenIds: List<Int>,
+    val logScore: Double,
+    val relativeWeight: Float,
+)
+
+/**
+ * Low-allocation CTC prefix beam search decoder.
+ *
+ * Mathematically equivalent to full-class calibrated log-softmax + prefix beam search,
+ * avoiding per-frame 2005-element DoubleArray allocations, boxed Int lists, and vararg arrays.
+ */
 internal class CtcPrefixBeamDecoder(
     private val config: CtcDecoderConfig = CSL_DAILY_DECODER_CONFIG,
 ) {
-    private data class BeamScore(
+    private class BeamScore(
         var blank: Double = NEGATIVE_INFINITY,
         var nonBlank: Double = NEGATIVE_INFINITY,
     ) {
-        fun total(): Double = logAdd(blank, nonBlank)
+        fun total(): Double = logAdd2(blank, nonBlank)
     }
+
+    private class PrefixKey(
+        val tokens: IntArray,
+        private val cachedHash: Int,
+    ) {
+        val lastToken: Int
+            get() = if (tokens.isEmpty()) -1 else tokens[tokens.size - 1]
+
+        fun extend(token: Int): PrefixKey {
+            val extended = IntArray(tokens.size + 1)
+            tokens.copyInto(extended)
+            extended[tokens.size] = token
+            return PrefixKey(extended, cachedHash * 31 + token)
+        }
+
+        fun toTokenList(): List<Int> {
+            if (tokens.isEmpty()) return emptyList()
+            val list = ArrayList<Int>(tokens.size)
+            for (token in tokens) list.add(token)
+            return list
+        }
+
+        override fun hashCode(): Int = cachedHash
+
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is PrefixKey) return false
+            return cachedHash == other.cachedHash && tokens.contentEquals(other.tokens)
+        }
+    }
+
+    private data class ScoredBeam(
+        val prefix: PrefixKey,
+        val score: BeamScore,
+        val total: Double,
+    )
 
     fun decode(
         logits: FloatArray,
@@ -48,109 +96,172 @@ internal class CtcPrefixBeamDecoder(
             "Expected ${timeSteps * classCount} logits, got ${logits.size}"
         }
 
-        var beams = mapOf(emptyList<Int>() to BeamScore(blank = 0.0))
-        for (time in 0 until timeSteps) {
-            val frame = calibratedLogProbabilities(logits, time, classCount)
-            val candidateIds = topTokenIds(frame, classCount)
-            val next = mutableMapOf<List<Int>, BeamScore>()
+        val invTemperature = 1.0 / config.temperature.toDouble()
+        val blankId = config.blankId
+        val blankBias = config.blankBias.toDouble()
+        val tokenMin = config.tokenMinId
+        val tokenMax = minOf(config.tokenMaxId, classCount - 1)
+        val topK = config.tokenTopK
+        val beamWidth = config.beamWidth
 
-            for ((prefix, score) in beams) {
-                val blankAcoustic = frame[config.blankId]
-                next.scoreFor(prefix).blank = logAdd(
-                    next.scoreFor(prefix).blank,
+        val topIds = IntArray(topK + 1)
+        val topRawScores = DoubleArray(topK + 1)
+
+        var activeBeams = ArrayList<ScoredBeam>(beamWidth).apply {
+            add(ScoredBeam(EMPTY_PREFIX, BeamScore(blank = 0.0), 0.0))
+        }
+        val nextMap = LinkedHashMap<PrefixKey, BeamScore>(beamWidth * 4)
+
+        for (time in 0 until timeSteps) {
+            val offset = time * classCount
+            var maximum = NEGATIVE_INFINITY
+            var topCount = 0
+
+            // Pass 1: find global max across all classes and track top-K gloss token ids (unboxed).
+            for (token in 0 until classCount) {
+                var scaled = logits[offset + token].toDouble() * invTemperature
+                if (token == blankId) scaled += blankBias
+                if (scaled > maximum) maximum = scaled
+
+                if (token in tokenMin..tokenMax) {
+                    if (topCount < topK || scaled > topRawScores[topCount - 1]) {
+                        var pos = if (topCount < topK) topCount else topCount - 1
+                        while (pos > 0 && scaled > topRawScores[pos - 1]) {
+                            topIds[pos] = topIds[pos - 1]
+                            topRawScores[pos] = topRawScores[pos - 1]
+                            pos--
+                        }
+                        topIds[pos] = token
+                        topRawScores[pos] = scaled
+                        if (topCount < topK) topCount++
+                    }
+                }
+            }
+
+            // Pass 2: exact log-normalizer across all classes, skipping terms < exp(-35) (~6e-16).
+            var sumExp = 0.0
+            for (token in 0 until classCount) {
+                var scaled = logits[offset + token].toDouble() * invTemperature
+                if (token == blankId) scaled += blankBias
+                val diff = scaled - maximum
+                if (diff > EXP_CUTOFF) {
+                    sumExp += exp(diff)
+                }
+            }
+            val logNormalizer = maximum + ln(sumExp)
+
+            val blankAcoustic =
+                (logits[offset + blankId].toDouble() * invTemperature + blankBias) - logNormalizer
+
+            nextMap.clear()
+            for (b in 0 until activeBeams.size) {
+                val beam = activeBeams[b]
+                val prefix = beam.prefix
+                val score = beam.score
+
+                val sameTarget = nextMap.scoreFor(prefix)
+                sameTarget.blank = logAdd3(
+                    sameTarget.blank,
                     score.blank + blankAcoustic,
                     score.nonBlank + blankAcoustic,
                 )
 
-                for (token in candidateIds) {
-                    if (token == config.blankId) continue
-                    val acoustic = frame[token]
-                    val endToken = prefix.lastOrNull()
-                    val extended = prefix + token
+                val endToken = prefix.lastToken
+                for (k in 0 until topCount) {
+                    val token = topIds[k]
+                    if (token == blankId) continue
+                    val acoustic = topRawScores[k] - logNormalizer
                     if (token == endToken) {
-                        next.scoreFor(prefix).nonBlank = logAdd(
-                            next.scoreFor(prefix).nonBlank,
+                        sameTarget.nonBlank = logAdd2(
+                            sameTarget.nonBlank,
                             score.nonBlank + acoustic,
                         )
-                        next.scoreFor(extended).nonBlank = logAdd(
-                            next.scoreFor(extended).nonBlank,
-                            score.blank + acoustic,
-                        )
+                        if (score.blank > NEGATIVE_INFINITY) {
+                            val extended = prefix.extend(token)
+                            val extTarget = nextMap.scoreFor(extended)
+                            extTarget.nonBlank = logAdd2(
+                                extTarget.nonBlank,
+                                score.blank + acoustic,
+                            )
+                        }
                     } else {
-                        next.scoreFor(extended).nonBlank = logAdd(
-                            next.scoreFor(extended).nonBlank,
+                        val extended = prefix.extend(token)
+                        val extTarget = nextMap.scoreFor(extended)
+                        extTarget.nonBlank = logAdd3(
+                            extTarget.nonBlank,
                             score.blank + acoustic,
                             score.nonBlank + acoustic,
                         )
                     }
                 }
             }
-            beams = next.entries
-                .sortedByDescending { it.value.total() }
-                .take(config.beamWidth)
-                .associate { it.key to it.value }
-        }
 
-        val best = beams.maxByOrNull { it.value.total() }
-            ?: return CtcDecodeResult(emptyList(), 0.0f)
-        val normalized = exp(best.value.total() / timeSteps.toDouble())
-            .coerceIn(0.0, 1.0)
-            .toFloat()
-        return CtcDecodeResult(best.key, normalized)
-    }
-
-    private fun calibratedLogProbabilities(
-        logits: FloatArray,
-        time: Int,
-        classCount: Int,
-    ): DoubleArray {
-        val offset = time * classCount
-        val scores = DoubleArray(classCount)
-        var maximum = NEGATIVE_INFINITY
-        for (token in 0 until classCount) {
-            var value = logits[offset + token].toDouble() / config.temperature
-            if (token == config.blankId) value += config.blankBias
-            scores[token] = value
-            maximum = max(maximum, value)
-        }
-        var sum = 0.0
-        for (value in scores) sum += exp(value - maximum)
-        val logNormalizer = maximum + ln(sum)
-        for (token in scores.indices) scores[token] -= logNormalizer
-        return scores
-    }
-
-    private fun topTokenIds(frame: DoubleArray, classCount: Int): IntArray {
-        val candidates = ArrayList<Int>(config.tokenTopK + 1)
-        val upper = minOf(config.tokenMaxId, classCount - 1)
-        fun consider(token: Int) {
-            val insertAt = candidates.indexOfFirst { frame[token] > frame[it] }
-            if (insertAt < 0) {
-                if (candidates.size < config.tokenTopK) candidates.add(token)
+            // Retain top beamWidth hypotheses.
+            val nextList = ArrayList<ScoredBeam>(nextMap.size)
+            for ((prefix, score) in nextMap) {
+                nextList.add(ScoredBeam(prefix, score, score.total()))
+            }
+            nextList.sortByDescending { it.total }
+            if (nextList.size > beamWidth) {
+                activeBeams = ArrayList(nextList.subList(0, beamWidth))
             } else {
-                candidates.add(insertAt, token)
-                if (candidates.size > config.tokenTopK) candidates.removeAt(candidates.lastIndex)
+                activeBeams = nextList
             }
         }
-        for (token in config.tokenMinId..upper) consider(token)
-        consider(config.blankId)
-        if (config.blankId !in candidates) candidates.add(config.blankId)
-        return candidates.toIntArray()
+
+        if (activeBeams.isEmpty()) {
+            return CtcDecodeResult(emptyList(), 0.0f)
+        }
+        val topAltCount = minOf(3, activeBeams.size)
+        val best = activeBeams[0]
+        val normalized = exp(best.total / timeSteps.toDouble())
+            .coerceIn(0.0, 1.0)
+            .toFloat()
+        val maximum = best.total
+        var weightSum = 0.0
+        for (i in 0 until topAltCount) {
+            weightSum += exp(activeBeams[i].total - maximum)
+        }
+        val alternatives = ArrayList<CtcDecodeAlternative>(topAltCount)
+        for (i in 0 until topAltCount) {
+            val item = activeBeams[i]
+            alternatives.add(
+                CtcDecodeAlternative(
+                    tokenIds = item.prefix.toTokenList(),
+                    logScore = item.total,
+                    relativeWeight = (exp(item.total - maximum) / weightSum).toFloat(),
+                ),
+            )
+        }
+        return CtcDecodeResult(alternatives[0].tokenIds, normalized, alternatives)
     }
 
-    private fun MutableMap<List<Int>, BeamScore>.scoreFor(prefix: List<Int>): BeamScore {
-        return getOrPut(prefix) { BeamScore() }
+    private fun LinkedHashMap<PrefixKey, BeamScore>.scoreFor(prefix: PrefixKey): BeamScore {
+        var existing = this[prefix]
+        if (existing == null) {
+            existing = BeamScore()
+            this[prefix] = existing
+        }
+        return existing
     }
 
     private companion object {
         const val NEGATIVE_INFINITY = Double.NEGATIVE_INFINITY
+        const val EXP_CUTOFF = -35.0
+        val EMPTY_PREFIX = PrefixKey(IntArray(0), 1)
 
-        fun logAdd(vararg values: Double): Double {
-            val maximum = values.maxOrNull() ?: NEGATIVE_INFINITY
-            if (maximum == NEGATIVE_INFINITY) return maximum
-            var sum = 0.0
-            for (value in values) sum += exp(value - maximum)
-            return maximum + ln(sum)
+        fun logAdd2(a: Double, b: Double): Double {
+            if (a == NEGATIVE_INFINITY) return b
+            if (b == NEGATIVE_INFINITY) return a
+            return if (a >= b) {
+                a + ln(1.0 + exp(b - a))
+            } else {
+                b + ln(1.0 + exp(a - b))
+            }
+        }
+
+        fun logAdd3(a: Double, b: Double, c: Double): Double {
+            return logAdd2(logAdd2(a, b), c)
         }
     }
 }

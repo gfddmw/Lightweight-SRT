@@ -10,13 +10,133 @@ import subprocess
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 import numpy as np
 import torch
 
 
 MANIFEST_SCHEMA = 2
+MSKA_CSL_DAILY_SPLIT_COUNTS = {"train": 18401, "dev": 1077, "test": 1176}
+
+
+def validate_mska_global_index(global_index: Any) -> dict[str, int]:
+    """Require the canonical CSL-Daily split cardinalities used by this project."""
+    if not isinstance(global_index, dict):
+        raise TypeError("CSL-Daily global index must be an object keyed by sample id")
+    counts = {name: 0 for name in MSKA_CSL_DAILY_SPLIT_COUNTS}
+    for sample_id, metadata in global_index.items():
+        if not isinstance(metadata, dict):
+            raise TypeError(f"global index metadata must be an object: {sample_id}")
+        subset = metadata.get("subset")
+        if subset not in counts:
+            raise ValueError(f"global index has unsupported subset {subset!r}: {sample_id}")
+        counts[subset] += 1
+    if counts != MSKA_CSL_DAILY_SPLIT_COUNTS:
+        raise RuntimeError(
+            "CSL-Daily global index split counts do not match the canonical dataset: "
+            f"{counts} != {MSKA_CSL_DAILY_SPLIT_COUNTS}"
+        )
+    return counts
+
+
+def validate_mska_dataset_manifest(manifest: Mapping[str, Any]) -> tuple[dict[str, Any], Path]:
+    """Verify the recorded canonical index and student-skeleton source."""
+    dataset = manifest.get("dataset")
+    if not isinstance(dataset, dict) or dataset.get("name") != "CSL-Daily":
+        raise RuntimeError("MSKA cache must record the canonical CSL-Daily dataset")
+    index_metadata = dataset.get("global_index")
+    if not isinstance(index_metadata, dict):
+        raise RuntimeError("MSKA cache has no global-index provenance")
+    index_path = Path(str(index_metadata.get("path", "")))
+    if not index_path.is_file():
+        raise FileNotFoundError(f"MSKA global index recorded by cache is missing: {index_path}")
+    if sha256_file(index_path) != index_metadata.get("sha256"):
+        raise RuntimeError("MSKA global index SHA256 does not match cache manifest")
+    with index_path.open("r", encoding="utf-8") as stream:
+        global_index = json.load(stream)
+    counts = validate_mska_global_index(global_index)
+    if dataset.get("split_counts") != counts or dataset.get("total_count") != sum(counts.values()):
+        raise RuntimeError("MSKA dataset counts do not match the recorded global index")
+    skeleton_root = Path(str(dataset.get("student_skeleton_root", "")))
+    if not skeleton_root.is_dir():
+        raise FileNotFoundError(
+            f"MSKA student skeleton root recorded by cache is missing: {skeleton_root}"
+        )
+    return global_index, skeleton_root
+
+
+def validate_mska_tensor_file(
+    path: os.PathLike[str] | str,
+    metadata: Mapping[str, Any],
+    *,
+    expected_shape: Sequence[int],
+    label: str,
+) -> np.ndarray:
+    """Verify an immutable cached tensor against its manifest record."""
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Missing MSKA {label}: {path}")
+    if not isinstance(metadata, Mapping):
+        raise RuntimeError(f"MSKA manifest has no tensor record for {label}")
+    if sha256_file(path) != metadata.get("sha256"):
+        raise RuntimeError(f"MSKA {label} tensor SHA256 does not match cache manifest")
+    value = np.load(path, mmap_mode="r", allow_pickle=False)
+    recorded_shape = metadata.get("shape")
+    if list(value.shape) != list(expected_shape) or recorded_shape != list(expected_shape):
+        raise RuntimeError(
+            f"MSKA {label} shape mismatch: actual={list(value.shape)} "
+            f"recorded={recorded_shape} expected={list(expected_shape)}"
+        )
+    if str(value.dtype) != metadata.get("dtype"):
+        raise RuntimeError(f"MSKA {label} dtype does not match cache manifest")
+    if not np.isfinite(value).all():
+        raise RuntimeError(f"MSKA {label} contains NaN or infinity")
+    return value
+
+
+def is_supported_mska_preprocessing(preprocessing: Any) -> bool:
+    """Return whether a cache records the supported exact-time MSKA contract."""
+    return isinstance(preprocessing, dict) and (
+        preprocessing.get("input") in {
+            "official-mska-csl-daily-hrnet-keypoints",
+            "mp4-derived-coco-wholebody-hrnet-w48",
+        }
+        and preprocessing.get("keypoint_layout") == ["T", 133, 3]
+        and preprocessing.get("image_size") == [512, 512]
+        and preprocessing.get("normalization")
+        == "x/512; (512-y)/512; xy=(xy-0.5)/0.5; confidence unchanged"
+        and preprocessing.get("temporal_stride") == 4
+        and preprocessing.get("max_chunk_frames") == 400
+        and preprocessing.get("chunking")
+        == "contiguous <=400-frame chunks; last-frame replication per chunk"
+        and preprocessing.get("temporal_alignment") == "exact-ceil(T/4)"
+    )
+
+
+def is_supported_slowfastsign_preprocessing(preprocessing: Any) -> bool:
+    """Return whether a cache records a reproducible supported input contract."""
+    if not isinstance(preprocessing, dict):
+        return False
+    if (
+        preprocessing.get("frame_size") != [256, 256]
+        or preprocessing.get("top_crop_rows") != 40
+        or preprocessing.get("post_crop_resize") != [256, 256]
+        or preprocessing.get("center_crop") != [224, 224]
+        or preprocessing.get("normalization") != "(x/255-0.45)/0.225"
+    ):
+        return False
+    input_source = preprocessing.get("input")
+    if input_source == "official-csl-daily-frames-256x256":
+        return True
+    if input_source != "mp4-derived-csl-daily-video":
+        return False
+    return (
+        preprocessing.get("decoder") == "OpenCV VideoCapture BGR->RGB"
+        and preprocessing.get("decoded_frame_resize") == [256, 256]
+        and preprocessing.get("decoded_frame_resize_interpolation") == "INTER_LANCZOS4"
+        and preprocessing.get("video_extension") == ".mp4"
+    )
 
 
 def sha256_file(path: os.PathLike[str] | str) -> str:
@@ -146,6 +266,68 @@ def validate_cache_for_training(
     if sha256_file(checkpoint) != manifest["checkpoint"]["sha256"]:
         raise RuntimeError("Teacher checkpoint SHA256 does not match cache manifest")
     teacher_metadata = manifest.get("teacher")
+    mska_context: tuple[dict[str, Any], Path] | None = None
+    if isinstance(teacher_metadata, dict) and teacher_metadata.get("family") == "slowfastsign":
+        preprocessing = manifest.get("preprocessing", {})
+        if not is_supported_slowfastsign_preprocessing(preprocessing):
+            raise RuntimeError(
+                "SlowFastSign KD requires the official CSL-Daily preprocessing contract "
+                "for frames or a fully recorded MP4-derived input"
+            )
+        if not gate.get("training_eligible"):
+            raise RuntimeError("SlowFastSign KD requires an all-split training-eligible gate")
+    if isinstance(teacher_metadata, dict) and teacher_metadata.get("family") == "mska-slr":
+        if not is_supported_mska_preprocessing(manifest.get("preprocessing")):
+            raise RuntimeError("MSKA KD requires the supported official keypoint preprocessing")
+        if manifest.get("output_branch") not in {
+            "hand-left-right-posterior-mean",
+            "official-fused-head-logits",
+        }:
+            raise RuntimeError("MSKA KD cache has an unsupported output branch")
+        checks = gate.get("checks", {})
+        metrics = gate.get("metrics", {})
+        exact_time = (
+            isinstance(checks, dict)
+            and checks.get("exact_time_alignment") is True
+            and isinstance(metrics, dict)
+            and metrics.get("exact_time_alignment") is True
+            and metrics.get("time_alignment_mismatches") == 0
+        )
+        if not exact_time:
+            raise RuntimeError("MSKA KD requires exact temporal alignment with the student")
+        if not gate.get("training_eligible"):
+            raise RuntimeError("MSKA KD requires an all-split training-eligible gate")
+        mska_context = validate_mska_dataset_manifest(manifest)
+        canonical_index, _ = mska_context
+        manifest_ids = manifest.get("sample_ids", [])
+        if (
+            not isinstance(manifest_ids, list)
+            or len(manifest_ids) != len(set(manifest_ids))
+            or set(manifest_ids) != set(canonical_index)
+        ):
+            raise RuntimeError("MSKA all-split manifest does not exactly cover CSL-Daily")
+
+        config_metadata = teacher_metadata.get("config")
+        if not isinstance(config_metadata, dict):
+            raise RuntimeError("MSKA cache manifest has no config provenance")
+        config_path = Path(str(config_metadata.get("path", "")))
+        if not config_path.is_file():
+            raise FileNotFoundError(f"MSKA config recorded by cache is missing: {config_path}")
+        if sha256_file(config_path) != config_metadata.get("sha256"):
+            raise RuntimeError("MSKA config SHA256 does not match cache manifest")
+        annotation_metadata = teacher_metadata.get("annotations")
+        if not isinstance(annotation_metadata, list) or not annotation_metadata:
+            raise RuntimeError("MSKA cache manifest has no annotation provenance")
+        for annotation in annotation_metadata:
+            if not isinstance(annotation, dict):
+                raise RuntimeError("MSKA annotation provenance is invalid")
+            annotation_path = Path(str(annotation.get("path", "")))
+            if not annotation_path.is_file():
+                raise FileNotFoundError(
+                    f"MSKA annotation recorded by cache is missing: {annotation_path}"
+                )
+            if sha256_file(annotation_path) != annotation.get("sha256"):
+                raise RuntimeError("MSKA annotation SHA256 does not match cache manifest")
     if isinstance(teacher_metadata, dict) and "gloss_dict" in teacher_metadata:
         gloss_metadata = teacher_metadata["gloss_dict"]
         gloss_path = Path(gloss_metadata["path"])
@@ -183,6 +365,47 @@ def validate_cache_for_training(
         raise RuntimeError(
             f"Teacher cache files are missing for {len(missing_files)} samples; first={missing_files[0]}"
         )
+    if mska_context is not None:
+        _, skeleton_root = mska_context
+        temporal_records = manifest.get("temporal_lengths")
+        tensor_records = manifest.get("tensor_records")
+        if not isinstance(temporal_records, dict) or not isinstance(tensor_records, dict):
+            raise RuntimeError("MSKA cache has no immutable temporal/tensor records")
+        for sample_id in required_sample_ids:
+            skeleton_path = skeleton_root / f"{sample_id}.npy"
+            if not skeleton_path.is_file():
+                raise FileNotFoundError(f"MSKA student skeleton is missing: {skeleton_path}")
+            skeleton = np.load(skeleton_path, mmap_mode="r", allow_pickle=False)
+            if skeleton.ndim != 3 or skeleton.shape[0] <= 0:
+                raise RuntimeError(f"MSKA student skeleton shape is invalid: {skeleton_path}")
+            raw_frames = int(skeleton.shape[0])
+            expected_time = (raw_frames - 1) // 4 + 1
+            temporal = temporal_records.get(sample_id)
+            if not isinstance(temporal, dict) or (
+                temporal.get("raw_frames") != raw_frames
+                or temporal.get("student_output_steps") != expected_time
+                or temporal.get("teacher_output_steps") != expected_time
+            ):
+                raise RuntimeError(
+                    f"MSKA exact temporal record does not match student input: {sample_id}"
+                )
+            records = tensor_records.get(sample_id)
+            if not isinstance(records, dict):
+                raise RuntimeError(f"MSKA tensor records are missing: {sample_id}")
+            if require_features:
+                validate_mska_tensor_file(
+                    features / f"{sample_id}.npy",
+                    records.get("features", {}),
+                    expected_shape=(expected_time, 512),
+                    label=f"features/{sample_id}.npy",
+                )
+            if require_logits:
+                validate_mska_tensor_file(
+                    logits / f"{sample_id}.npy",
+                    records.get("logits", {}),
+                    expected_shape=(expected_time, 2005),
+                    label=f"logits/{sample_id}.npy",
+                )
     return {
         "root": root,
         "features": features,

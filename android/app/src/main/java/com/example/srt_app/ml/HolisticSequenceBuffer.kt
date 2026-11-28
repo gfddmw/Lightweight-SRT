@@ -53,15 +53,22 @@ internal class HolisticSequenceBuffer(
     }
 
     @Synchronized
-    fun snapshotChannelFirst(): FloatArray {
-        val snapshot = frames.toList()
-        val output = FloatArray(3 * snapshot.size * pointCount)
+    fun snapshotChannelFirst(): FloatArray = snapshotTailChannelFirst(frames.size)
+
+    /** Channel-first tensor of the most recent [maxFrames] frames for bounded-cost live preview. */
+    @Synchronized
+    fun snapshotTailChannelFirst(maxFrames: Int): FloatArray {
+        require(maxFrames >= 0) { "maxFrames must be non-negative" }
+        val all = frames.toList()
+        val takeCount = minOf(all.size, maxFrames)
+        val start = all.size - takeCount
+        val output = FloatArray(3 * takeCount * pointCount)
         for (channel in 0 until 3) {
-            for (time in snapshot.indices) {
+            for (time in 0 until takeCount) {
+                val frame = all[start + time]
+                val base = channel * takeCount * pointCount + time * pointCount
                 for (node in 0 until pointCount) {
-                    output[
-                        channel * snapshot.size * pointCount + time * pointCount + node
-                    ] = snapshot[time][node * 3 + channel]
+                    output[base + node] = frame[node * 3 + channel]
                 }
             }
         }
@@ -69,9 +76,12 @@ internal class HolisticSequenceBuffer(
     }
 
     @Synchronized
-    fun finish(): FloatArray? {
+    fun hasReachedCap(capFrames: Int = maximumFrames): Boolean = frames.size >= capFrames
+
+    @Synchronized
+    fun finish(includeScheduledSnapshot: Boolean = false): FloatArray? {
         val output = if (
-            frames.size >= minimumFrames && receivedFrames != lastScheduledFrame
+            frames.size >= minimumFrames && (includeScheduledSnapshot || receivedFrames != lastScheduledFrame)
         ) {
             snapshotChannelFirst()
         } else {

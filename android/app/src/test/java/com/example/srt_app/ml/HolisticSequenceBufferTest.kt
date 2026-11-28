@@ -8,6 +8,15 @@ import org.junit.Test
 
 class HolisticSequenceBufferTest {
     @Test
+    fun `final-only recognition retains a sequence ending exactly at a decode milestone`() {
+        val buffer = HolisticSequenceBuffer(smoothingFactor = 1.0f)
+        repeat(32) { buffer.add(FloatArray(77 * 3) { 1f }) }
+        assertEquals(32 * 77 * 3, buffer.finish(includeScheduledSnapshot = true)!!.size)
+        assertEquals(0, buffer.size)
+        assertNull(buffer.finish(includeScheduledSnapshot = true))
+    }
+
+    @Test
     fun `snapshot is flattened as batch channel time node person`() {
         val buffer = HolisticSequenceBuffer(
             pointCount = 2,
@@ -129,6 +138,31 @@ class HolisticSequenceBufferTest {
 
         assertEquals(2 * 3 * 2, buffer.finish()!!.size)
         assertEquals(0, buffer.size)
+    }
+
+    @Test
+    fun `tail snapshot returns only the most recent bounded window`() {
+        val buffer = HolisticSequenceBuffer(
+            pointCount = 1,
+            minimumFrames = 2,
+            targetFrames = 2,
+            maximumFrames = 6,
+            inferenceStride = 2,
+            smoothingFactor = 1.0f,
+        )
+        for (i in 1..5) {
+            buffer.add(floatArrayOf(i.toFloat(), i + 10f, i + 20f))
+        }
+
+        val tail = buffer.snapshotTailChannelFirst(maxFrames = 3)
+        assertArrayEquals(
+            floatArrayOf(3f, 4f, 5f, 13f, 14f, 15f, 23f, 24f, 25f),
+            tail,
+            0.0001f,
+        )
+        assertEquals(false, buffer.hasReachedCap(6))
+        buffer.add(floatArrayOf(6f, 16f, 26f))
+        assertEquals(true, buffer.hasReachedCap(6))
     }
 
     private fun testBuffer() = HolisticSequenceBuffer(

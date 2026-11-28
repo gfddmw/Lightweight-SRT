@@ -8,7 +8,7 @@ import com.example.srt_app.ml.DEPLOYED_SIGN_LANGUAGE
  */
 data class UserSettings(
     // Local Preferences
-    val appLanguage: String = "en",
+    val appLanguage: String = "zh",
     val signLanguageStandard: String = DEPLOYED_SIGN_LANGUAGE,
     val outputLanguage: String = DEPLOYED_OUTPUT_LANGUAGE,
     val showSkeleton: Boolean = true,

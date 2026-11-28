@@ -11,12 +11,14 @@ import org.pytorch.Tensor
 import java.io.File
 import java.io.FileOutputStream
 
-/** CSL-Daily holistic77 inference and continuous CTC decoding. */
+/** CSL-Daily holistic77 inference (ONNX Runtime Mobile FP16 preferred, PyTorch Lite fallback) and continuous CTC decoding. */
 class LightweightTranslator(
     private val context: Context,
     private val initializationObserver: ((String) -> Unit)? = null,
     private val requestedTorchThreads: Int? = null,
+    private val preferOnnxRuntime: Boolean = true,
 ) {
+    @Volatile private var onnxBackend: OnnxCslDailyBackend? = null
     @Volatile private var module: Module? = null
     @Volatile private var vocabulary: CslDailyVocabulary? = null
     @Volatile private var closed = false
@@ -32,12 +34,60 @@ class LightweightTranslator(
     }
 
     private fun initializeOnExecutor(): Boolean {
-        if (module != null) return true
+        if (onnxBackend != null || module != null) return true
         if (closed) return false
         val initializedAt = SystemClock.elapsedRealtime()
         var activePhase = "start"
         var pendingModule: Module? = null
+        var pendingOnnx: OnnxCslDailyBackend? = null
         try {
+            val threadCount = resolveTorchThreads(
+                Runtime.getRuntime().availableProcessors(),
+                requestedTorchThreads,
+            )
+
+            if (preferOnnxRuntime && OnnxCslDailyBackend.isAvailable(context)) {
+                activePhase = "onnx_backend_load"
+                reportInitialization(activePhase, "start")
+                val loadedOnnx = OnnxCslDailyBackend.load(
+                    context = context,
+                    threadCount = threadCount,
+                    useXnnpack = false,
+                )
+                pendingOnnx = loadedOnnx
+                reportInitialization(activePhase, "complete", initializedAt)
+
+                activePhase = "vocabulary_load"
+                reportInitialization(activePhase, "start")
+                val loadedVocabulary = CslDailyVocabulary.load(context)
+                reportInitialization(activePhase, "complete", initializedAt)
+
+                activePhase = "warmup_forward"
+                reportInitialization(activePhase, "start")
+                val warmupStartedAt = SystemClock.elapsedRealtime()
+                val warmupFrames = 32
+                loadedOnnx.forward(FloatArray(3 * warmupFrames * CSL_DAILY_POINT_COUNT), warmupFrames)
+                val warmupTimeMs = SystemClock.elapsedRealtime() - warmupStartedAt
+                reportInitialization(activePhase, "complete", initializedAt)
+
+                if (closed) {
+                    loadedOnnx.close()
+                    pendingOnnx = null
+                    return false
+                }
+                onnxBackend = loadedOnnx
+                pendingOnnx = null
+                vocabulary = loadedVocabulary
+                initializationError = null
+                Log.i(
+                    PERF_TAG,
+                    "translator_init runtime=onnx_fp16 ep=${loadedOnnx.executionProvider} " +
+                        "total_ms=${SystemClock.elapsedRealtime() - initializedAt} " +
+                        "warmup_ms=$warmupTimeMs threads=$threadCount",
+                )
+                return true
+            }
+
             activePhase = "manifest_validation"
             reportInitialization(activePhase, "start")
             val deploymentManifest = CslDailyDeploymentManifest.load(context)
@@ -48,10 +98,6 @@ class LightweightTranslator(
 
             activePhase = "torch_thread_configuration"
             reportInitialization(activePhase, "start")
-            val threadCount = resolveTorchThreads(
-                Runtime.getRuntime().availableProcessors(),
-                requestedTorchThreads,
-            )
             PyTorchAndroid.setNumThreads(threadCount)
             reportInitialization(activePhase, "complete", initializedAt)
 
@@ -98,13 +144,15 @@ class LightweightTranslator(
             initializationError = null
             Log.i(
                 PERF_TAG,
-                "translator_init total_ms=${SystemClock.elapsedRealtime() - initializedAt} " +
+                "translator_init runtime=pytorch_lite total_ms=${SystemClock.elapsedRealtime() - initializedAt} " +
                     "asset_ms=$assetTimeMs load_ms=$loadTimeMs warmup_ms=$warmupTimeMs " +
                     "torch_threads=$threadCount",
             )
             return true
         } catch (error: Throwable) {
+            pendingOnnx?.close()
             pendingModule?.let { destroyModuleSafely(it, "initialization failed") }
+            onnxBackend = null
             module = null
             vocabulary = null
             initializationError = "phase=$activePhase: ${error.message ?: error.javaClass.simpleName}"
@@ -124,12 +172,15 @@ class LightweightTranslator(
         val logits: FloatArray? = null,
         val logitTimeSteps: Int = 0,
         val logitClassCount: Int = 0,
-    )
+        val alternatives: List<RecognitionAlternative> = emptyList(),
+    ) {
+        fun toSentenceRecognition(): SentenceRecognition =
+            SentenceRecognition(text, confidence, alternatives.toList())
+    }
 
     suspend fun translate(framesFeature: FloatArray): TranslationResult {
         return inferenceExecutor.execute {
-            if (module == null && !closed) initializeOnExecutor()
-            val loadedModule = module ?: return@execute TranslationResult("", 0.0f)
+            if (onnxBackend == null && module == null && !closed) initializeOnExecutor()
             val loadedVocabulary = vocabulary
                 ?: return@execute TranslationResult("", 0.0f)
             val valuesPerFrame = 3 * CSL_DAILY_POINT_COUNT
@@ -139,30 +190,49 @@ class LightweightTranslator(
             }
             val frameCount = framesFeature.size / valuesPerFrame
             try {
-                val input = Tensor.fromBlob(
-                    framesFeature,
-                    longArrayOf(1, 3, frameCount.toLong(), CSL_DAILY_POINT_COUNT.toLong(), 1),
-                )
                 val startedAt = SystemClock.elapsedRealtime()
                 val forwardStartedAt = SystemClock.elapsedRealtime()
-                val output = loadedModule.forward(IValue.from(input)).toTensor()
-                val forwardTimeMs = SystemClock.elapsedRealtime() - forwardStartedAt
-                val shape = output.shape()
-                require(shape.size == 3 && shape[0] == 1L && shape[2] == CSL_DAILY_CLASS_COUNT.toLong()) {
-                    "Unexpected CSL-Daily logits shape: ${shape.contentToString()}"
+                val logits: FloatArray
+                val timeSteps: Int
+                val classCount: Int
+                val runtimeTag: String
+
+                val activeOnnx = onnxBackend
+                if (activeOnnx != null) {
+                    val out = activeOnnx.forward(framesFeature, frameCount)
+                    logits = out.logits
+                    timeSteps = out.timeSteps
+                    classCount = out.classCount
+                    runtimeTag = "onnx_${activeOnnx.executionProvider}"
+                } else {
+                    val loadedModule = module ?: return@execute TranslationResult("", 0.0f)
+                    val input = Tensor.fromBlob(
+                        framesFeature,
+                        longArrayOf(1, 3, frameCount.toLong(), CSL_DAILY_POINT_COUNT.toLong(), 1),
+                    )
+                    val output = loadedModule.forward(IValue.from(input)).toTensor()
+                    val shape = output.shape()
+                    require(shape.size == 3 && shape[0] == 1L && shape[2] == CSL_DAILY_CLASS_COUNT.toLong()) {
+                        "Unexpected CSL-Daily logits shape: ${shape.contentToString()}"
+                    }
+                    logits = output.dataAsFloatArray
+                    timeSteps = shape[1].toInt()
+                    classCount = shape[2].toInt()
+                    runtimeTag = "pytorch_lite"
                 }
+
+                val forwardTimeMs = SystemClock.elapsedRealtime() - forwardStartedAt
                 val decodeStartedAt = SystemClock.elapsedRealtime()
-                val logits = output.dataAsFloatArray
                 val decoded = decoder.decode(
                     logits = logits,
-                    timeSteps = shape[1].toInt(),
-                    classCount = shape[2].toInt(),
+                    timeSteps = timeSteps,
+                    classCount = classCount,
                 )
                 val text = loadedVocabulary.render(decoded.tokenIds)
                 val decodeTimeMs = SystemClock.elapsedRealtime() - decodeStartedAt
                 Log.i(
                     PERF_TAG,
-                    "translation frames=$frameCount output_steps=${shape[1]} " +
+                    "translation runtime=$runtimeTag frames=$frameCount output_steps=$timeSteps " +
                         "total_ms=${SystemClock.elapsedRealtime() - startedAt} " +
                         "forward_ms=$forwardTimeMs decode_ms=$decodeTimeMs " +
                         "tokens=${decoded.tokenIds.size} confidence=${decoded.confidence} " +
@@ -173,8 +243,11 @@ class LightweightTranslator(
                     confidence = decoded.confidence,
                     tokenIds = decoded.tokenIds,
                     logits = logits,
-                    logitTimeSteps = shape[1].toInt(),
-                    logitClassCount = shape[2].toInt(),
+                    logitTimeSteps = timeSteps,
+                    logitClassCount = classCount,
+                    alternatives = decoded.alternatives.map {
+                        RecognitionAlternative(loadedVocabulary.render(it.tokenIds), it.relativeWeight, it.logScore)
+                    },
                 )
             } catch (error: Throwable) {
                 Log.e(TAG, "CSL-Daily inference failed", error)
@@ -187,6 +260,9 @@ class LightweightTranslator(
         closed = true
         vocabulary = null
         inferenceExecutor.close {
+            val loadedOnnx = onnxBackend
+            onnxBackend = null
+            loadedOnnx?.close()
             val loadedModule = module
             module = null
             loadedModule?.let { destroyModuleSafely(it, "translator closed") }

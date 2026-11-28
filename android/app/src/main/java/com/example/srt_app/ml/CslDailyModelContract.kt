@@ -1,6 +1,6 @@
 package com.example.srt_app.ml
 
-internal const val TRANSLATOR_MODEL_ASSET = "csl_daily_holistic77_residual020_v1.ptl"
+internal const val TRANSLATOR_MODEL_ASSET = "csl_daily_holistic77_conformer3_v2.ptl"
 internal const val CSL_DAILY_VOCABULARY_ASSET = "csl_daily_gloss_vocab.txt"
 internal const val CSL_DAILY_POINT_COUNT = 77
 internal const val CSL_DAILY_CLASS_COUNT = 2005
@@ -18,7 +18,12 @@ internal fun torchLiteRuntimeCompatibilityError(exportedRuntimeVersion: String?)
 }
 
 internal fun recommendedTorchThreads(availableProcessors: Int): Int {
-    return availableProcessors.coerceAtLeast(1).coerceAtMost(4)
+    val available = availableProcessors.coerceAtLeast(1)
+    return when {
+        available >= 8 -> 5
+        available >= 5 -> 4
+        else -> available
+    }
 }
 
 internal fun resolveTorchThreads(
@@ -27,7 +32,7 @@ internal fun resolveTorchThreads(
 ): Int {
     val available = availableProcessors.coerceAtLeast(1)
     return requestedThreads
-        ?.coerceIn(1, minOf(4, available))
+        ?.coerceIn(1, minOf(6, available))
         ?: recommendedTorchThreads(available)
 }
 
@@ -35,8 +40,8 @@ internal val CSL_DAILY_DECODER_CONFIG = CtcDecoderConfig(
     blankId = CSL_DAILY_BLANK_ID,
     tokenMinId = CSL_DAILY_TOKEN_MIN_ID,
     tokenMaxId = CSL_DAILY_TOKEN_MAX_ID,
-    temperature = 1.9f,
-    blankBias = -0.16f,
+    temperature = 1.8f,
+    blankBias = -0.30f,
     beamWidth = 10,
     tokenTopK = 12,
 )

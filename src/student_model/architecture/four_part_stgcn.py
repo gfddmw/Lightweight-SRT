@@ -88,6 +88,8 @@ class FourPartStreamSTGCN(nn.Module):
         # body and face branches.
         self.residual_gates = nn.Parameter(torch.zeros(2))
         self.residual_scale = 1.0
+        self.body_scale = 1.0
+        self.face_scale = 1.0
 
     def forward_part_features(self, tensor, return_sequence=True):
         parts = split_holistic77_parts(tensor)
@@ -101,15 +103,21 @@ class FourPartStreamSTGCN(nn.Module):
             return_sequence=return_sequence,
         )
         left_hand, right_hand = hand_features.split(batch_size, dim=0)
+        body_feat = (
+            self.body_net(parts["body"], return_sequence=return_sequence)
+            if float(self.body_scale) != 0.0
+            else left_hand.new_zeros(left_hand.shape)
+        )
+        face_feat = (
+            self.face_net(parts["face"], return_sequence=return_sequence)
+            if float(self.face_scale) != 0.0
+            else left_hand.new_zeros(left_hand.shape)
+        )
         return {
-            "body": self.body_net(
-                parts["body"], return_sequence=return_sequence
-            ),
+            "body": body_feat,
             "left_hand": left_hand,
             "right_hand": right_hand,
-            "face": self.face_net(
-                parts["face"], return_sequence=return_sequence
-            ),
+            "face": face_feat,
         }
 
     def fuse_part_features(self, features):
@@ -133,8 +141,8 @@ class FourPartStreamSTGCN(nn.Module):
         return (
             hand_anchor
             + float(self.residual_scale) * (
-                residual_gates[0] * features["body"]
-                + residual_gates[1] * features["face"]
+                float(self.body_scale) * residual_gates[0] * features["body"]
+                + float(self.face_scale) * residual_gates[1] * features["face"]
             )
         )
 

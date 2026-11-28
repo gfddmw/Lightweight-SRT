@@ -46,7 +46,7 @@ class SettingsManager(context: Context) {
             }
         }.map { preferences ->
             LocalPreferences(
-                appLanguage = preferences[PreferencesKeys.APP_LANGUAGE] ?: "en",
+                appLanguage = "zh",
                 signLanguageStandard = deployedSignLanguage(
                     preferences[PreferencesKeys.SIGN_LANGUAGE_STANDARD],
                 ),

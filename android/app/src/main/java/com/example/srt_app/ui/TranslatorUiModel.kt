@@ -5,6 +5,8 @@ enum class RecognitionPhase {
     Recognizing,
     Translated,
     NoMatch,
+    Generating,
+    TranslationError,
 }
 
 data class TranslatorUiModel(
@@ -21,15 +23,19 @@ fun translatorUiModel(
     translation: String,
     candidate: String = "",
     notice: String = "",
+    isGenerating: Boolean = false,
+    hasFailure: Boolean = false,
 ): TranslatorUiModel {
     val normalizedTranslation = translation.trim()
     val normalizedCandidate = candidate.trim().replace(Regex("\\s+"), " ")
     val normalizedNotice = notice.trim()
     val phase = when {
+        isGenerating -> RecognitionPhase.Generating
+        hasFailure -> RecognitionPhase.TranslationError
+        normalizedNotice.isNotEmpty() -> RecognitionPhase.NoMatch
         normalizedTranslation.isNotEmpty() || normalizedCandidate.isNotEmpty() -> {
             RecognitionPhase.Translated
         }
-        normalizedNotice.isNotEmpty() -> RecognitionPhase.NoMatch
         hasHand -> RecognitionPhase.Recognizing
         else -> RecognitionPhase.WaitingForHand
     }
