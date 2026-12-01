@@ -11,6 +11,8 @@ internal data class CtcDecoderConfig(
     val blankBias: Float,
     val beamWidth: Int,
     val tokenTopK: Int,
+    val maxAlternatives: Int = 3,
+    val wordBonus: Float = 0.0f,
 ) {
     init {
         require(blankId >= 0)
@@ -18,6 +20,8 @@ internal data class CtcDecoderConfig(
         require(temperature.isFinite() && temperature > 0.0f)
         require(blankBias.isFinite())
         require(beamWidth > 0 && tokenTopK > 0)
+        require(maxAlternatives > 0)
+        require(wordBonus.isFinite())
     }
 }
 
@@ -212,24 +216,34 @@ internal class CtcPrefixBeamDecoder(
         if (activeBeams.isEmpty()) {
             return CtcDecodeResult(emptyList(), 0.0f)
         }
-        val topAltCount = minOf(3, activeBeams.size)
-        val best = activeBeams[0]
+        val wordBonus = config.wordBonus.toDouble()
+        val rankedBeams = if (wordBonus == 0.0) {
+            activeBeams
+        } else {
+            ArrayList(activeBeams).apply {
+                sortByDescending { it.total + wordBonus * it.prefix.tokens.size }
+            }
+        }
+        val topAltCount = minOf(config.maxAlternatives, rankedBeams.size)
+        val best = rankedBeams[0]
         val normalized = exp(best.total / timeSteps.toDouble())
             .coerceIn(0.0, 1.0)
             .toFloat()
-        val maximum = best.total
+        val maxRankScore = best.total + wordBonus * best.prefix.tokens.size
         var weightSum = 0.0
         for (i in 0 until topAltCount) {
-            weightSum += exp(activeBeams[i].total - maximum)
+            val rankScore = rankedBeams[i].total + wordBonus * rankedBeams[i].prefix.tokens.size
+            weightSum += exp(rankScore - maxRankScore)
         }
         val alternatives = ArrayList<CtcDecodeAlternative>(topAltCount)
         for (i in 0 until topAltCount) {
-            val item = activeBeams[i]
+            val item = rankedBeams[i]
+            val rankScore = item.total + wordBonus * item.prefix.tokens.size
             alternatives.add(
                 CtcDecodeAlternative(
                     tokenIds = item.prefix.toTokenList(),
                     logScore = item.total,
-                    relativeWeight = (exp(item.total - maximum) / weightSum).toFloat(),
+                    relativeWeight = (exp(rankScore - maxRankScore) / weightSum).toFloat(),
                 ),
             )
         }
