@@ -521,6 +521,7 @@ def cslt_collate_fn(batch):
         "teacher_feats": padded_teacher_feats,
         "teacher_feature_lengths": torch.tensor(teacher_feature_lengths, dtype=torch.long),
         "temporal_unscaled": torch.tensor([bool(item.get("temporal_unscaled", True)) for item in batch], dtype=torch.bool),
+        "kd_valid": torch.tensor([bool(item.get("kd_valid", True)) for item in batch], dtype=torch.bool),
         "teacher_logits": padded_teacher_logits,
         "teacher_lengths": torch.tensor(teacher_lengths, dtype=torch.long),
         "hand_teacher_logits": padded_hand_teacher_logits,

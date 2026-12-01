@@ -398,6 +398,7 @@ class MultiTaskLoss(nn.Module):
         local_gloss_min_confidence=0.3,
         local_gloss_min_frames=1,
         local_gloss_in_channels=768,
+        local_gloss_class_weights=None,
         conv_ctc_weight=0.0,
         va_weight=0.0,
         va_temperature=8.0,
@@ -407,6 +408,13 @@ class MultiTaskLoss(nn.Module):
         hybrid_window_kd_weight=0.0,
         hybrid_window_radius=1,
         hybrid_blank_weight=0.05,
+        aux_aed_weight=0.0,
+        aux_aed_d_model=512,
+        aux_aed_layers=2,
+        aux_aed_nhead=8,
+        aux_aed_dropout=0.2,
+        aux_aed_label_smoothing=0.1,
+        aux_aed_r2l_weight=0.3,
     ):
         super().__init__()
         if not np.isfinite(conv_ctc_weight) or conv_ctc_weight < 0:
@@ -462,6 +470,25 @@ class MultiTaskLoss(nn.Module):
                 in_channels=local_gloss_in_channels, num_classes=student_num_classes,
                 blank=ctc_blank, min_confidence=local_gloss_min_confidence,
                 min_frames=local_gloss_min_frames,
+                class_weights=local_gloss_class_weights,
+            )
+        if not np.isfinite(aux_aed_weight) or aux_aed_weight < 0:
+            raise ValueError('aux_aed_weight must be finite and non-negative')
+        self.aux_aed_weight = float(aux_aed_weight)
+        self.aux_aed = None
+        self.last_aux_aed_diagnostics = {}
+        if self.aux_aed_weight > 0:
+            from .aux_gloss_decoder import BiDirectionalGlossAttentionDecoder
+            self.aux_aed = BiDirectionalGlossAttentionDecoder(
+                d_model=int(aux_aed_d_model),
+                vocab_size=int(student_num_classes),
+                nhead=int(aux_aed_nhead),
+                num_layers=int(aux_aed_layers),
+                dim_feedforward=2 * int(aux_aed_d_model),
+                dropout=float(aux_aed_dropout),
+                label_smoothing=float(aux_aed_label_smoothing),
+                r2l_weight=float(aux_aed_r2l_weight),
+                blank_id=int(ctc_blank),
             )
         if not np.isfinite(aux_ctc_weight) or aux_ctc_weight < 0:
             raise ValueError("aux_ctc_weight must be finite and non-negative")
@@ -560,6 +587,7 @@ class MultiTaskLoss(nn.Module):
         teacher_feats=None,
         teacher_feat_lengths=None,
         temporal_unscaled=None,
+        kd_valid_mask=None,
     ):
         log_probs = F.log_softmax(student_logits, dim=-1).transpose(0, 1)
         ctc_value = self.ctc_loss(
@@ -633,6 +661,32 @@ class MultiTaskLoss(nn.Module):
             for name in self.auxiliary_ctc.branches:
                 losses[f"aux_ctc_{name}"] = auxiliary[name]
             total = total + self.aux_ctc_weight * auxiliary["mean"]
+        self.last_aux_aed_diagnostics = {}
+        if self.aux_aed_weight > 0 and self.aux_aed is not None:
+            if student_seq_feat is None:
+                raise ValueError("student_seq_feat is required when aux_aed_weight > 0")
+            aux_aed_value = self.aux_aed.compute_loss(
+                student_seq_feat,
+                student_lengths,
+                gloss_ids,
+                gloss_lengths,
+            )
+            losses["aux_aed"] = aux_aed_value
+            total = total + self.aux_aed_weight * aux_aed_value
+            self.last_aux_aed_diagnostics = dict(self.aux_aed.last_diagnostics)
+
+        kd_mask = None
+        valid_kd_idx = None
+        if kd_valid_mask is not None:
+            if (
+                not isinstance(kd_valid_mask, torch.Tensor)
+                or kd_valid_mask.ndim != 1
+                or kd_valid_mask.shape[0] != student_logits.size(0)
+            ):
+                raise ValueError("kd_valid_mask must be a 1D [B] tensor")
+            kd_mask = kd_valid_mask.to(device=student_logits.device, dtype=torch.bool)
+            valid_kd_idx = kd_mask.nonzero(as_tuple=False).flatten()
+
         self.last_kd_diagnostics = {}
         alignment_kwargs = (
             {"gloss_ids": gloss_ids, "gloss_lengths": gloss_lengths}
@@ -644,30 +698,108 @@ class MultiTaskLoss(nn.Module):
                 raise ValueError('sequence candidates are required for sequence KD')
             if (teacher_logits is not None and self.hybrid_window_kd_weight <= 0) or hand_teacher_logits is not None:
                 raise ValueError('sequence KD cannot use raw frame teacher logits')
-            kd_value = self.kd_loss(student_logits, student_lengths, sequence_candidates, gloss_lengths)
+            if valid_kd_idx is not None:
+                if valid_kd_idx.numel() == 0:
+                    kd_value = student_logits[:0].sum().float()
+                    self.last_kd_diagnostics['sequence'] = {
+                        'total_samples': 0,
+                        'total_candidates': 0,
+                        'accepted_candidates': 0,
+                        'filtered_candidates': 0,
+                        'gt_tokens': 0,
+                        'candidate_entropy': 0.0,
+                        'candidate_entropy_sum': 0.0,
+                    }
+                else:
+                    sub_gloss_lengths = gloss_lengths.index_select(0, valid_kd_idx)
+                    if int(sub_gloss_lengths.sum().item()) <= 0:
+                        kd_value = student_logits[:0].sum().float()
+                        self.last_kd_diagnostics['sequence'] = {
+                            'total_samples': 0,
+                            'total_candidates': 0,
+                            'accepted_candidates': 0,
+                            'filtered_candidates': 0,
+                            'gt_tokens': 0,
+                            'candidate_entropy': 0.0,
+                            'candidate_entropy_sum': 0.0,
+                        }
+                    else:
+                        sub_candidates = [sequence_candidates[int(i)] for i in valid_kd_idx.tolist()]
+                        kd_value = self.kd_loss(
+                            student_logits.index_select(0, valid_kd_idx),
+                            student_lengths.index_select(0, valid_kd_idx),
+                            sub_candidates,
+                            sub_gloss_lengths,
+                        )
+                        self.last_kd_diagnostics['sequence'] = dict(self.kd_loss.last_diagnostics)
+            else:
+                kd_value = self.kd_loss(student_logits, student_lengths, sequence_candidates, gloss_lengths)
+                self.last_kd_diagnostics['sequence'] = dict(self.kd_loss.last_diagnostics)
             losses['kd'] = kd_value
             total = total + self.kd_weight * kd_value
-            self.last_kd_diagnostics['sequence'] = dict(self.kd_loss.last_diagnostics)
         elif self.kd_type == 'ctc_selective':
             if teacher_logits is None or reference_logits is None:
                 raise ValueError('selective KD requires teacher and reference logits')
-            selected = self.kd_loss(student_logits, teacher_logits, student_lengths,
-                teacher_lengths, gloss_ids, gloss_lengths, reference_logits, reference_lengths)
-            losses.update(selected)
-            total = total + self.kd_weight * selected['kd'] + self.kd_preserve_weight * selected['preserve_kd']
-            self.last_kd_diagnostics['fused'] = dict(self.kd_loss.last_diagnostics)
+            if valid_kd_idx is not None:
+                if valid_kd_idx.numel() == 0:
+                    zero_sel = student_logits[:0].sum().float()
+                    selected = {'kd': zero_sel, 'preserve_kd': zero_sel}
+                    losses.update(selected)
+                    total = total + self.kd_weight * zero_sel + self.kd_preserve_weight * zero_sel
+                else:
+                    selected = self.kd_loss(
+                        student_logits.index_select(0, valid_kd_idx),
+                        teacher_logits.index_select(0, valid_kd_idx),
+                        student_lengths.index_select(0, valid_kd_idx),
+                        teacher_lengths.index_select(0, valid_kd_idx),
+                        gloss_ids.index_select(0, valid_kd_idx),
+                        gloss_lengths.index_select(0, valid_kd_idx),
+                        reference_logits.index_select(0, valid_kd_idx),
+                        reference_lengths.index_select(0, valid_kd_idx),
+                    )
+                    losses.update(selected)
+                    total = total + self.kd_weight * selected['kd'] + self.kd_preserve_weight * selected['preserve_kd']
+                    self.last_kd_diagnostics['fused'] = dict(self.kd_loss.last_diagnostics)
+            else:
+                selected = self.kd_loss(student_logits, teacher_logits, student_lengths,
+                    teacher_lengths, gloss_ids, gloss_lengths, reference_logits, reference_lengths)
+                losses.update(selected)
+                total = total + self.kd_weight * selected['kd'] + self.kd_preserve_weight * selected['preserve_kd']
+                self.last_kd_diagnostics['fused'] = dict(self.kd_loss.last_diagnostics)
         elif self.kd_weight > 0:
             if teacher_logits is None or self.kd_loss is None:
                 raise ValueError("teacher logits are required when KD is enabled")
-            kd_value = self.kd_loss(
-                student_logits,
-                teacher_logits,
-                student_lengths,
-                teacher_lengths,
-                **alignment_kwargs,
-            )
-            if self.kd_type == "ctc_gloss":
-                self.last_kd_diagnostics['fused'] = dict(self.kd_loss.last_diagnostics)
+            if valid_kd_idx is not None:
+                if valid_kd_idx.numel() == 0:
+                    kd_value = student_logits[:0].sum().float()
+                else:
+                    sub_align_kwargs = (
+                        {
+                            "gloss_ids": gloss_ids.index_select(0, valid_kd_idx),
+                            "gloss_lengths": gloss_lengths.index_select(0, valid_kd_idx),
+                        }
+                        if self.kd_type == "ctc_gloss"
+                        else {}
+                    )
+                    kd_value = self.kd_loss(
+                        student_logits.index_select(0, valid_kd_idx),
+                        teacher_logits.index_select(0, valid_kd_idx),
+                        student_lengths.index_select(0, valid_kd_idx),
+                        teacher_lengths.index_select(0, valid_kd_idx),
+                        **sub_align_kwargs,
+                    )
+                    if self.kd_type == "ctc_gloss":
+                        self.last_kd_diagnostics['fused'] = dict(self.kd_loss.last_diagnostics)
+            else:
+                kd_value = self.kd_loss(
+                    student_logits,
+                    teacher_logits,
+                    student_lengths,
+                    teacher_lengths,
+                    **alignment_kwargs,
+                )
+                if self.kd_type == "ctc_gloss":
+                    self.last_kd_diagnostics['fused'] = dict(self.kd_loss.last_diagnostics)
             losses["kd"] = kd_value
             total = total + self.kd_weight * kd_value
 
@@ -680,15 +812,37 @@ class MultiTaskLoss(nn.Module):
                 raise ValueError(
                     "hand teacher logits and lengths are required when hand KD is enabled"
                 )
-            hand_kd_value = self.kd_loss(
-                student_logits,
-                hand_teacher_logits,
-                student_lengths,
-                hand_teacher_lengths,
-                **alignment_kwargs,
-            )
-            if self.kd_type == "ctc_gloss":
-                self.last_kd_diagnostics['hand'] = dict(self.kd_loss.last_diagnostics)
+            if valid_kd_idx is not None:
+                if valid_kd_idx.numel() == 0:
+                    hand_kd_value = student_logits[:0].sum().float()
+                else:
+                    sub_align_kwargs = (
+                        {
+                            "gloss_ids": gloss_ids.index_select(0, valid_kd_idx),
+                            "gloss_lengths": gloss_lengths.index_select(0, valid_kd_idx),
+                        }
+                        if self.kd_type == "ctc_gloss"
+                        else {}
+                    )
+                    hand_kd_value = self.kd_loss(
+                        student_logits.index_select(0, valid_kd_idx),
+                        hand_teacher_logits.index_select(0, valid_kd_idx),
+                        student_lengths.index_select(0, valid_kd_idx),
+                        hand_teacher_lengths.index_select(0, valid_kd_idx),
+                        **sub_align_kwargs,
+                    )
+                    if self.kd_type == "ctc_gloss":
+                        self.last_kd_diagnostics['hand'] = dict(self.kd_loss.last_diagnostics)
+            else:
+                hand_kd_value = self.kd_loss(
+                    student_logits,
+                    hand_teacher_logits,
+                    student_lengths,
+                    hand_teacher_lengths,
+                    **alignment_kwargs,
+                )
+                if self.kd_type == "ctc_gloss":
+                    self.last_kd_diagnostics['hand'] = dict(self.kd_loss.last_diagnostics)
             losses["hand_kd"] = hand_kd_value
             total = total + self.hand_kd_weight * hand_kd_value
 
@@ -701,10 +855,13 @@ class MultiTaskLoss(nn.Module):
                 if temporal_unscaled is not None
                 else torch.ones(projected.size(0), device=projected.device, dtype=torch.bool)
             )
-            cos_sum = projected.sum() * 0.0
+            effective_feat_mask = unscaled_mask & kd_mask if kd_mask is not None else unscaled_mask
+            cos_sum = projected[:0].sum().float()
+            for param in self.feat_kd_proj.parameters():
+                cos_sum = cos_sum + param.reshape(-1)[:0].sum().float()
             frame_count = 0
             for b in range(projected.size(0)):
-                if not bool(unscaled_mask[b].item()):
+                if not bool(effective_feat_mask[b].item()):
                     continue
                 sl = int(student_lengths[b].item())
                 tl = int(teacher_feat_lengths[b].item())
@@ -726,9 +883,10 @@ class MultiTaskLoss(nn.Module):
                 if temporal_unscaled is not None
                 else torch.ones(student_logits.size(0), device=student_logits.device, dtype=torch.bool)
             )
+            effective_hw_mask = unscaled_mask & kd_mask if kd_mask is not None else unscaled_mask
             valid_idx = [
                 b for b in range(student_logits.size(0))
-                if bool(unscaled_mask[b].item()) and int(student_lengths[b].item()) == int(teacher_lengths[b].item())
+                if bool(effective_hw_mask[b].item()) and int(student_lengths[b].item()) == int(teacher_lengths[b].item())
             ]
             if valid_idx:
                 idx_t = torch.tensor(valid_idx, device=student_logits.device, dtype=torch.long)
@@ -739,7 +897,7 @@ class MultiTaskLoss(nn.Module):
                     teacher_lengths.index_select(0, idx_t),
                 )
             else:
-                hw_val = student_logits.sum() * 0.0
+                hw_val = student_logits[:0].sum().float()
             losses["hybrid_window_kd"] = hw_val
             total = total + self.hybrid_window_kd_weight * hw_val
 

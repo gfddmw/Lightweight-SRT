@@ -1028,17 +1028,33 @@ def sequence_kd_training_config(args):
     }
 
 
+def build_train_gloss_counts(global_index):
+    """Count gloss occurrences strictly over subset == 'train' (zero dev/test leakage)."""
+    counts = {}
+    for metadata in global_index.values():
+        if metadata.get("subset") != "train":
+            continue
+        for token_id in metadata.get("gloss_ids", ()):
+            tid = int(token_id)
+            counts[tid] = counts.get(tid, 0) + 1
+    return counts
+
+
 def local_gloss_training_config(args):
     """Record the training-only head objective; zero weight has no head."""
     weight = float(getattr(args, 'local_gloss_weight', 0.0))
     if weight == 0:
         return None
-    return dict(weight=weight,
-                min_confidence=float(getattr(args, 'local_gloss_min_confidence', .3)),
-                min_frames=int(getattr(args, 'local_gloss_min_frames', 1)),
-                in_channels=768, num_classes=2005, blank=2004,
-                alignment='detached_student_gt_ctc_viterbi_stride4',
-                normalization='all_gt_tokens')
+    config = dict(weight=weight,
+                  min_confidence=float(getattr(args, 'local_gloss_min_confidence', .3)),
+                  min_frames=int(getattr(args, 'local_gloss_min_frames', 1)),
+                  in_channels=768, num_classes=2005, blank=2004,
+                  alignment='detached_student_gt_ctc_viterbi_stride4',
+                  normalization='all_gt_tokens')
+    freq_power = float(getattr(args, 'local_gloss_freq_power', 0.0))
+    if freq_power > 0.0:
+        config['freq_power'] = freq_power
+    return config
 
 
 def validate_local_gloss_checkpoint_args(args):
@@ -1287,12 +1303,24 @@ def build_arg_parser():
     parser.add_argument("--encoder_dropout", type=float, default=0.0)
     parser.add_argument("--encoder_arch", choices=("stgcn", "holistic_early_fusion"), default="stgcn")
     parser.add_argument("--encoder_drop_path", type=float, default=0.1)
-    parser.add_argument("--sequence_head", choices=("none", "bilstm", "transformer"), default="none")
+    parser.add_argument(
+        "--sequence_head",
+        choices=("none", "bilstm", "transformer", "conformer_v2"),
+        default="none",
+    )
     parser.add_argument("--seq_hidden", type=int, default=256)
     parser.add_argument("--seq_layers", type=int, default=2)
     parser.add_argument("--seq_dropout", type=float, default=0.2)
-    parser.add_argument("--holistic_context_head", choices=("none", "geom_asym"), default="none")
+    parser.add_argument(
+        "--holistic_context_head",
+        choices=("none", "geom_asym", "geom_asym_gated"),
+        default="none",
+    )
     parser.add_argument("--holistic_context_dropout", type=float, default=0.15)
+    parser.add_argument("--aux_aed_weight", type=float, default=0.0)
+    parser.add_argument("--aux_aed_layers", type=int, default=2)
+    parser.add_argument("--aux_aed_label_smoothing", type=float, default=0.1)
+    parser.add_argument("--aux_aed_r2l_weight", type=float, default=0.3)
     parser.add_argument("--conv_ctc_weight", type=float, default=0.0)
     parser.add_argument("--va_weight", type=float, default=0.0)
     parser.add_argument("--va_final_weight", type=float, default=None)
@@ -1356,6 +1384,10 @@ def build_arg_parser():
     parser.add_argument('--local_gloss_weight', type=float, default=0.0)
     parser.add_argument('--local_gloss_min_confidence', type=float, default=0.3)
     parser.add_argument('--local_gloss_min_frames', type=int, default=1)
+    parser.add_argument('--local_gloss_freq_power', type=float, default=0.0)
+    parser.add_argument('--concat_augment_probability', type=float, default=0.0)
+    parser.add_argument('--concat_bridge_frames', type=int, default=4)
+    parser.add_argument('--concat_max_frames', type=int, default=320)
     parser.add_argument('--mwer_weight', type=float, default=0.0)
     parser.add_argument('--mwer_beam_width', type=int, default=8)
     parser.add_argument('--mwer_token_top_k', type=int, default=12)
@@ -1563,8 +1595,8 @@ def validate_args(args):
     if encoder_arch == "holistic_early_fusion" and args.skeleton_layout != "holistic77":
         raise ValueError("--encoder_arch holistic_early_fusion requires --skeleton_layout holistic77")
     sequence_head = getattr(args, "sequence_head", "none")
-    if sequence_head not in {"none", "bilstm", "transformer"}:
-        raise ValueError("--sequence_head must be 'none', 'bilstm', or 'transformer'")
+    if sequence_head not in {"none", "bilstm", "transformer", "conformer_v2"}:
+        raise ValueError("--sequence_head must be 'none', 'bilstm', 'transformer', or 'conformer_v2'")
     seq_hidden = getattr(args, "seq_hidden", 256)
     seq_layers = getattr(args, "seq_layers", 2)
     seq_dropout = float(getattr(args, "seq_dropout", 0.2))
@@ -1584,18 +1616,46 @@ def validate_args(args):
     if not np.isfinite(va_temperature) or va_temperature <= 0:
         raise ValueError("--va_temperature must be finite and positive")
     if (conv_ctc_weight > 0 or va_weight > 0) and sequence_head == "none":
-        raise ValueError("--conv_ctc_weight and --va_weight require --sequence_head bilstm or transformer")
+        raise ValueError("--conv_ctc_weight and --va_weight require --sequence_head bilstm, transformer, or conformer_v2")
     va_final_weight = getattr(args, "va_final_weight", None)
     if va_final_weight is not None and (not np.isfinite(va_final_weight) or va_final_weight < 0):
         raise ValueError("--va_final_weight must be finite and non-negative")
     hol_ctx = getattr(args, "holistic_context_head", "none")
     hol_ctx_drop = float(getattr(args, "holistic_context_dropout", 0.15))
-    if hol_ctx not in {"none", "geom_asym"}:
-        raise ValueError("--holistic_context_head must be 'none' or 'geom_asym'")
+    if hol_ctx not in {"none", "geom_asym", "geom_asym_gated"}:
+        raise ValueError("--holistic_context_head must be 'none', 'geom_asym', or 'geom_asym_gated'")
     if hol_ctx != "none" and args.skeleton_layout != "holistic77":
         raise ValueError("--holistic_context_head requires --skeleton_layout holistic77")
     if not np.isfinite(hol_ctx_drop) or not 0.0 <= hol_ctx_drop < 1.0:
         raise ValueError("--holistic_context_dropout must be finite and in [0, 1)")
+    aux_aed_weight = float(getattr(args, "aux_aed_weight", 0.0))
+    aux_aed_layers = getattr(args, "aux_aed_layers", 2)
+    aux_aed_ls = float(getattr(args, "aux_aed_label_smoothing", 0.1))
+    aux_aed_r2l = float(getattr(args, "aux_aed_r2l_weight", 0.3))
+    if not np.isfinite(aux_aed_weight) or aux_aed_weight < 0:
+        raise ValueError("--aux_aed_weight must be finite and non-negative")
+    if isinstance(aux_aed_layers, bool) or not isinstance(aux_aed_layers, (int, np.integer)) or aux_aed_layers < 1:
+        raise ValueError("--aux_aed_layers must be a positive integer")
+    if not np.isfinite(aux_aed_ls) or not 0.0 <= aux_aed_ls < 1.0:
+        raise ValueError("--aux_aed_label_smoothing must be finite and in [0, 1)")
+    if not np.isfinite(aux_aed_r2l) or not 0.0 <= aux_aed_r2l <= 1.0:
+        raise ValueError("--aux_aed_r2l_weight must be finite and in [0, 1]")
+    if aux_aed_weight > 0 and sequence_head == "none":
+        raise ValueError("--aux_aed_weight requires a non-'none' --sequence_head")
+    local_freq_power = float(getattr(args, "local_gloss_freq_power", 0.0))
+    if not np.isfinite(local_freq_power) or local_freq_power < 0:
+        raise ValueError("--local_gloss_freq_power must be finite and non-negative")
+    if local_freq_power > 0 and local_weight <= 0:
+        raise ValueError("--local_gloss_freq_power requires positive --local_gloss_weight")
+    concat_prob = float(getattr(args, "concat_augment_probability", 0.0))
+    concat_bridge = getattr(args, "concat_bridge_frames", 4)
+    concat_max_frames = getattr(args, "concat_max_frames", 320)
+    if not np.isfinite(concat_prob) or not 0.0 <= concat_prob <= 1.0:
+        raise ValueError("--concat_augment_probability must be finite and in [0, 1]")
+    if isinstance(concat_bridge, bool) or not isinstance(concat_bridge, (int, np.integer)) or concat_bridge < 0:
+        raise ValueError("--concat_bridge_frames must be a non-negative integer")
+    if isinstance(concat_max_frames, bool) or not isinstance(concat_max_frames, (int, np.integer)) or concat_max_frames < 1:
+        raise ValueError("--concat_max_frames must be a positive integer")
     feat_kd_weight = float(getattr(args, "feat_kd_weight", 0.0))
     hybrid_win_weight = float(getattr(args, "hybrid_window_kd_weight", 0.0))
     if not np.isfinite(feat_kd_weight) or feat_kd_weight < 0:
@@ -1603,7 +1663,7 @@ def validate_args(args):
     if not np.isfinite(hybrid_win_weight) or hybrid_win_weight < 0:
         raise ValueError("--hybrid_window_kd_weight must be finite and non-negative")
     if feat_kd_weight > 0 and sequence_head == "none":
-        raise ValueError("--feat_kd_weight requires --sequence_head bilstm or transformer")
+        raise ValueError("--feat_kd_weight requires --sequence_head bilstm, transformer, or conformer_v2")
     if (feat_kd_weight > 0 or hybrid_win_weight > 0) and not getattr(args, "feat_kd_cache_root", None):
         raise ValueError("--feat_kd_cache_root is required when --feat_kd_weight or --hybrid_window_kd_weight > 0")
     tm_prob = float(getattr(args, "time_mask_probability", 0.0))
@@ -1850,6 +1910,16 @@ def main(argv=None):
         transform=transform,
         **dataset_kwargs,
     )
+    concat_prob = float(getattr(args, "concat_augment_probability", 0.0))
+    if concat_prob > 0.0:
+        from src.common.transforms.cslt_concat_augment import ConcatAugmentDataset
+        train_dataset = ConcatAugmentDataset(
+            train_dataset,
+            probability=concat_prob,
+            bridge_frames=int(getattr(args, "concat_bridge_frames", 4)),
+            max_total_frames=int(getattr(args, "concat_max_frames", 320)),
+            skeleton_layout=args.skeleton_layout,
+        )
     generator = torch.Generator().manual_seed(args.seed)
     train_loader = DataLoader(
         train_dataset,
@@ -1904,6 +1974,29 @@ def main(argv=None):
     ).hexdigest():
         raise RuntimeError('Reference checkpoint changed during loading')
     teacher_map = torch.arange(2005) if kd_enabled and not sequence_mode else None
+    local_gloss_freq_power = float(getattr(args, "local_gloss_freq_power", 0.0))
+    local_gloss_class_weights = None
+    if getattr(args, "local_gloss_weight", 0.0) > 0 and local_gloss_freq_power > 0.0:
+        from src.student_model.architecture.local_gloss_classification import (
+            build_smoothed_inverse_freq_weights,
+        )
+        train_gloss_counts = build_train_gloss_counts(global_index)
+        local_gloss_class_weights = build_smoothed_inverse_freq_weights(
+            train_gloss_counts,
+            num_classes=2005,
+            blank_id=2004,
+            power=local_gloss_freq_power,
+        )
+    aux_aed_weight = float(getattr(args, "aux_aed_weight", 0.0))
+    aux_aed_layers = int(getattr(args, "aux_aed_layers", 2))
+    aux_aed_label_smoothing = float(getattr(args, "aux_aed_label_smoothing", 0.1))
+    aux_aed_r2l_weight = float(getattr(args, "aux_aed_r2l_weight", 0.3))
+    seq_feat_dim = 2 * int(getattr(args, 'seq_hidden', 256))
+    aux_aed_nhead = 8
+    for candidate_heads in (8, 4, 2, 1):
+        if seq_feat_dim % candidate_heads == 0:
+            aux_aed_nhead = candidate_heads
+            break
     # Auxiliary initialization must not change the main model's dropout RNG stream.
     with torch.random.fork_rng(devices=[]):
         loss_function = MultiTaskLoss(
@@ -1928,15 +2021,23 @@ def main(argv=None):
             local_gloss_weight=getattr(args, 'local_gloss_weight', 0.0),
             local_gloss_min_confidence=getattr(args, 'local_gloss_min_confidence', .3),
             local_gloss_min_frames=getattr(args, 'local_gloss_min_frames', 1),
+            local_gloss_class_weights=local_gloss_class_weights,
             conv_ctc_weight=getattr(args, 'conv_ctc_weight', 0.0),
             va_weight=getattr(args, 'va_weight', 0.0),
             va_temperature=getattr(args, 'va_temperature', 8.0),
             feat_kd_weight=feat_kd_weight,
-            student_feat_dim=2 * int(getattr(args, 'seq_hidden', 256)),
+            student_feat_dim=seq_feat_dim,
             teacher_feat_dim=int(getattr(args, 'teacher_feature_dim', 512)),
             hybrid_window_kd_weight=hybrid_win_weight,
             hybrid_window_radius=args.kd_window_radius,
             hybrid_blank_weight=args.kd_blank_frame_weight,
+            aux_aed_weight=aux_aed_weight,
+            aux_aed_d_model=seq_feat_dim,
+            aux_aed_layers=aux_aed_layers,
+            aux_aed_nhead=aux_aed_nhead,
+            aux_aed_dropout=float(getattr(args, 'seq_dropout', 0.2)),
+            aux_aed_label_smoothing=aux_aed_label_smoothing,
+            aux_aed_r2l_weight=aux_aed_r2l_weight,
         ).to(device)
     local_gloss_warmstart = load_local_gloss_checkpoint(
         model, loss_function, args, resume_checkpoint=resume_checkpoint,
@@ -2002,7 +2103,12 @@ def main(argv=None):
         if saved_recipe is None and (args.aux_ctc_weight > 0 or args.temporal_augment_probability > 0):
             raise ValueError('Resume is missing the training augmentation/auxiliary recipe')
         model.load_state_dict(checkpoint["model_state_dict"], strict=True)
-        if args.aux_ctc_weight > 0 or getattr(args, 'local_gloss_weight', 0.0) > 0 or hybrid_frame_enabled:
+        if (
+            args.aux_ctc_weight > 0
+            or getattr(args, 'local_gloss_weight', 0.0) > 0
+            or hybrid_frame_enabled
+            or aux_aed_weight > 0
+        ):
             if 'loss_state_dict' not in checkpoint:
                 raise ValueError('Resume is missing trained auxiliary head weights')
             loss_function.load_state_dict(checkpoint['loss_state_dict'], strict=True)
@@ -2046,6 +2152,18 @@ def main(argv=None):
             resume_checkpoint.get('run_metadata', {}).get('bn_reference_sha256') != bn_initial['sha256']
         ):
             raise ValueError('Frozen BN statistics differ from the original resume reference')
+
+    prev_run_metadata = (resume_checkpoint or {}).get("run_metadata", {})
+    effective_load_model_checkpoint = (
+        args.load_model_checkpoint
+        if args.load_model_checkpoint is not None
+        else prev_run_metadata.get("load_model_checkpoint")
+    )
+    effective_load_hand42_model_checkpoint = (
+        args.load_hand42_model_checkpoint
+        if args.load_hand42_model_checkpoint is not None
+        else prev_run_metadata.get("load_hand42_model_checkpoint")
+    )
 
     run_metadata = {
         'mwer_training_config': mwer_training_config(args),
@@ -2133,6 +2251,14 @@ def main(argv=None):
         "ema_bn_decay": ema_bn_decay,
         "holistic_context_head": getattr(args, "holistic_context_head", "none"),
         "holistic_context_dropout": getattr(args, "holistic_context_dropout", 0.15),
+        "aux_aed_weight": aux_aed_weight,
+        "aux_aed_layers": aux_aed_layers,
+        "aux_aed_label_smoothing": aux_aed_label_smoothing,
+        "aux_aed_r2l_weight": aux_aed_r2l_weight,
+        "local_gloss_freq_power": local_gloss_freq_power,
+        "concat_augment_probability": concat_prob,
+        "concat_bridge_frames": int(getattr(args, "concat_bridge_frames", 4)),
+        "concat_max_frames": int(getattr(args, "concat_max_frames", 320)),
         "feat_kd_weight": feat_kd_weight,
         "hybrid_window_kd_weight": hybrid_win_weight,
         "time_mask_probability": getattr(args, "time_mask_probability", 0.0),
@@ -2152,8 +2278,8 @@ def main(argv=None):
         "eval_interval": args.eval_interval,
         "evaluation_config": evaluation_config,
         "load_weights": args.load_weights,
-        "load_model_checkpoint": args.load_model_checkpoint,
-        "load_hand42_model_checkpoint": args.load_hand42_model_checkpoint,
+        "load_model_checkpoint": effective_load_model_checkpoint,
+        "load_hand42_model_checkpoint": effective_load_hand42_model_checkpoint,
         "resume_checkpoint": args.resume_checkpoint,
         "lr_scheduler": args.lr_scheduler,
         "lr_scheduler_factor": args.lr_scheduler_factor,
@@ -2277,6 +2403,7 @@ def main(argv=None):
         hand_kd_values = []
         preserve_kd_values = []
         auxiliary_values = []
+        aux_aed_values = []
         local_gloss_values = []
         local_gloss_diagnostics = {}
         mwer_values = []
@@ -2364,7 +2491,7 @@ def main(argv=None):
                             ),
                             student_seq_feat=(
                                 outputs["seq_feat"].float()
-                                if "seq_feat" in outputs and feat_kd_weight > 0
+                                if "seq_feat" in outputs and (feat_kd_weight > 0 or aux_aed_weight > 0)
                                 else None
                             ),
                             teacher_feats=(
@@ -2380,6 +2507,11 @@ def main(argv=None):
                             temporal_unscaled=(
                                 batch["temporal_unscaled"].to(device=device)
                                 if "temporal_unscaled" in batch
+                                else None
+                            ),
+                            kd_valid_mask=(
+                                batch["kd_valid"].to(device=device)
+                                if "kd_valid" in batch
                                 else None
                             ),
                         )
@@ -2440,6 +2572,7 @@ def main(argv=None):
             kd_values.append(float(losses.get("kd", torch.tensor(0.0)).detach()))
             preserve_kd_values.append(float(losses.get('preserve_kd', torch.tensor(0.0)).detach()))
             auxiliary_values.append(float(losses.get('aux_ctc', torch.tensor(0.0)).detach()))
+            aux_aed_values.append(float(losses.get('aux_aed', torch.tensor(0.0)).detach()))
             local_gloss_values.append(float(losses.get('local_gloss', torch.tensor(0.0)).detach()))
             if mwer_criterion is not None:
                 mwer_values.append(float(losses['mwer'].detach()))
@@ -2470,6 +2603,7 @@ def main(argv=None):
                     f"HandKD={hand_kd_values[-1]:.6f} "
                     f"PreserveKD={preserve_kd_values[-1]:.6f} "
                     f"AuxCTC={auxiliary_values[-1]:.6f} "
+                    f"AuxAED={aux_aed_values[-1]:.6f} "
                     f"FusedWeight={loss_function.kd_weight:.6f} "
                     f"HandWeight={loss_function.hand_kd_weight:.6f} "
                     f"Total={totals[-1]:.6f}"
@@ -2499,6 +2633,7 @@ def main(argv=None):
         mean_hand_kd = float(np.mean(hand_kd_values))
         mean_preserve_kd = float(np.mean(preserve_kd_values))
         mean_auxiliary = float(np.mean(auxiliary_values))
+        mean_aux_aed = float(np.mean(aux_aed_values))
         mean_local_gloss = float(np.mean(local_gloss_values))
         mean_mwer = float(np.mean(mwer_values)) if mwer_values else 0.0
         if mwer_criterion is not None:
@@ -2526,6 +2661,7 @@ def main(argv=None):
             f"ConvCTC={mean_conv_ctc:.6f}, VA={mean_va:.6f}, "
             f"FusedKD={mean_kd:.6f}, HandKD={mean_hand_kd:.6f}, "
             f"PreserveKD={mean_preserve_kd:.6f}, "
+            f"AuxAED={mean_aux_aed:.6f}, "
             f"Total={mean_total:.6f}"
         )
         anchor_drift = (
@@ -2579,6 +2715,7 @@ def main(argv=None):
                     "preserve_kd_loss": mean_preserve_kd,
                     "bn_statistics": bn_diagnostics,
                     'aux_ctc_loss': mean_auxiliary,
+                    'aux_aed_loss': mean_aux_aed,
                     'conv_ctc_loss': mean_conv_ctc,
                     'va_loss': mean_va,
                     'feat_kd_loss': mean_feat_kd,
@@ -2627,6 +2764,7 @@ def main(argv=None):
             'loss_state_dict': loss_function.state_dict(),
             'auxiliary_warmup': warmup_report,
             'aux_ctc_loss': mean_auxiliary,
+            'aux_aed_loss': mean_aux_aed,
             'conv_ctc_loss': mean_conv_ctc,
             'va_loss': mean_va,
             'feat_kd_loss': mean_feat_kd,

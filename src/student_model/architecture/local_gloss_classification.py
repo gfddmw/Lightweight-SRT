@@ -2,7 +2,9 @@
 
 import logging
 import math
+from collections.abc import Mapping
 from numbers import Integral, Real
+from typing import Optional
 
 import torch
 from torch import nn
@@ -10,6 +12,75 @@ from torch.nn import functional as F
 
 
 LOGGER = logging.getLogger(__name__)
+
+
+def build_smoothed_inverse_freq_weights(
+    token_counts: Mapping[int, int],
+    *,
+    num_classes: int = 2005,
+    blank_id: int = 2004,
+    power: float = 0.35,
+    min_w: float = 0.5,
+    max_w: float = 3.0,
+) -> torch.Tensor:
+    """Build clipped smoothed inverse-frequency class weights from train counts.
+
+    Computes median positive count ``n_med`` over valid non-blank tokens with
+    ``count > 0``, and assigns ``clamp((n_med / count) ** power, min_w, max_w)``.
+    The CTC ``blank_id`` and unseen zero-count classes receive weight ``0.0``.
+    """
+    for name, value in (("num_classes", num_classes), ("blank_id", blank_id)):
+        if isinstance(value, bool) or not isinstance(value, Integral):
+            raise ValueError(f"{name} must be an integer")
+    num_classes = int(num_classes)
+    blank_id = int(blank_id)
+    if num_classes <= 1:
+        raise ValueError("num_classes must exceed one")
+    if not 0 <= blank_id < num_classes:
+        raise ValueError("blank_id must be within num_classes")
+    if not isinstance(power, Real) or isinstance(power, bool) or not math.isfinite(power) or power < 0:
+        raise ValueError("power must be finite and non-negative")
+    if not isinstance(min_w, Real) or isinstance(min_w, bool) or not math.isfinite(min_w) or min_w <= 0:
+        raise ValueError("min_w must be finite and positive")
+    if not isinstance(max_w, Real) or isinstance(max_w, bool) or not math.isfinite(max_w) or max_w < min_w:
+        raise ValueError("max_w must be finite and >= min_w")
+    if not isinstance(token_counts, Mapping):
+        raise ValueError("token_counts must be a mapping")
+
+    valid_counts: dict[int, int] = {}
+    positive_counts: list[int] = []
+    for raw_token, raw_count in token_counts.items():
+        if isinstance(raw_token, bool) or not isinstance(raw_token, Integral):
+            raise ValueError("token_counts keys must be integers")
+        if isinstance(raw_count, bool) or not isinstance(raw_count, Integral):
+            raise ValueError("token_counts values must be integers")
+        token = int(raw_token)
+        count = int(raw_count)
+        if count < 0:
+            raise ValueError("token_counts values must be non-negative")
+        if 0 <= token < num_classes and token != blank_id and count > 0:
+            valid_counts[token] = count
+            positive_counts.append(count)
+
+    if not positive_counts:
+        raise ValueError("token_counts must contain at least one positive non-blank count")
+
+    sorted_counts = sorted(positive_counts)
+    mid = len(sorted_counts) // 2
+    if len(sorted_counts) % 2 == 1:
+        n_med = float(sorted_counts[mid])
+    else:
+        n_med = 0.5 * float(sorted_counts[mid - 1] + sorted_counts[mid])
+
+    power_f = float(power)
+    min_wf = float(min_w)
+    max_wf = float(max_w)
+    weights = torch.zeros(num_classes, dtype=torch.float32)
+    for token, count in valid_counts.items():
+        raw_w = (n_med / float(count)) ** power_f
+        weights[token] = min(max(raw_w, min_wf), max_wf)
+    weights[blank_id] = 0.0
+    return weights
 
 
 class LocalGlossClassification(nn.Module):
@@ -29,7 +100,8 @@ class LocalGlossClassification(nn.Module):
     """
 
     def __init__(self, in_channels=768, num_classes=2005, blank=2004,
-                 min_confidence=0.3, min_frames=1):
+                 min_confidence=0.3, min_frames=1,
+                 class_weights: Optional[torch.Tensor] = None):
         super().__init__()
         for name, value in (("in_channels", in_channels), ("num_classes", num_classes),
                             ("blank", blank), ("min_frames", min_frames)):
@@ -51,6 +123,19 @@ class LocalGlossClassification(nn.Module):
         self.min_frames = int(min_frames)
         self.classifier = nn.Sequential(nn.LayerNorm(self.in_channels),
                                         nn.Linear(self.in_channels, self.num_classes))
+        if class_weights is not None:
+            if (not isinstance(class_weights, torch.Tensor)
+                    or class_weights.ndim != 1
+                    or class_weights.shape[0] != self.num_classes):
+                raise ValueError(f"class_weights must be a 1D tensor of length {self.num_classes}")
+            if not class_weights.is_floating_point():
+                raise ValueError("class_weights must be a floating-point tensor")
+            cw = class_weights.detach().clone().float()
+            if not torch.isfinite(cw).all() or (cw < 0).any():
+                raise ValueError("class_weights must be finite and non-negative")
+            self.register_buffer("class_weights", cw)
+        else:
+            self.register_buffer("class_weights", None)
         self.last_diagnostics = {}
 
     def forward(self, encoder_features, alignment_logits, input_lengths,
@@ -71,7 +156,9 @@ class LocalGlossClassification(nn.Module):
         if alignment_logits.shape[0] != batch:
             raise ValueError("feature and alignment batch sizes must match")
         device = encoder_features.device
-        if alignment_logits.device != device or any(p.device != device for p in self.parameters()):
+        if (alignment_logits.device != device
+                or any(p.device != device for p in self.parameters())
+                or (self.class_weights is not None and self.class_weights.device != device)):
             raise ValueError("features, alignment logits and classifier must share a device")
         for name, value in (("input_lengths", input_lengths), ("gloss_lengths", gloss_lengths)):
             if not isinstance(value, torch.Tensor) or value.shape != (batch,):
@@ -150,7 +237,9 @@ class LocalGlossClassification(nn.Module):
                 normalized = F.layer_norm(pooled, (self.in_channels,), norm.weight.float(),
                                           norm.bias.float(), norm.eps)
                 logits = F.linear(normalized, linear.weight.float(), linear.bias.float())
-                total = total + F.cross_entropy(logits, torch.stack(accepted_targets), reduction="sum")
+                weight = self.class_weights.float() if self.class_weights is not None else None
+                total = total + F.cross_entropy(logits, torch.stack(accepted_targets),
+                                                weight=weight, reduction="sum")
         if diagnostics["invalid_alignment_samples"]:
             LOGGER.warning("No legal CTC path for %d sample(s); skipped local auxiliary loss only",
                            diagnostics["invalid_alignment_samples"])
