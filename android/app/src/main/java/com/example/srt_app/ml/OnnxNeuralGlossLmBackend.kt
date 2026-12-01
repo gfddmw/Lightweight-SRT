@@ -7,8 +7,13 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import com.google.gson.JsonParser
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.LongBuffer
+import java.nio.channels.FileChannel
+import java.security.MessageDigest
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
@@ -358,7 +363,7 @@ internal class OnnxNeuralGlossLmBackend(
 
             val env = OrtEnvironment.getEnvironment()
             var loadMode = "mmap"
-            val mappedBuffer: ByteBuffer? = OnnxCslDailyBackend.tryMapUncompressedAsset(context, assetName)
+            val mappedBuffer: ByteBuffer? = tryMapUncompressedAsset(context, assetName)
             val assetMs = SystemClock.elapsedRealtime() - startedAt
 
             val loadStart = SystemClock.elapsedRealtime()
@@ -370,7 +375,7 @@ internal class OnnxNeuralGlossLmBackend(
                     env.createSession(mappedBuffer, opts)
                 } else {
                     loadMode = "staged_file"
-                    val modelPath = OnnxCslDailyBackend.prepareAssetFile(
+                    val modelPath = prepareAssetFile(
                         context = context,
                         assetName = assetName,
                         expectedHash = expectedSha,
@@ -396,6 +401,64 @@ internal class OnnxNeuralGlossLmBackend(
                 maxLen = maxLen,
                 totalVocab = totalVocab,
             )
+        }
+
+        private fun tryMapUncompressedAsset(context: Context, assetName: String): ByteBuffer? = runCatching {
+            context.assets.openFd(assetName).use { afd ->
+                FileInputStream(afd.fileDescriptor).use { fis ->
+                    fis.channel.map(FileChannel.MapMode.READ_ONLY, afd.startOffset, afd.declaredLength)
+                }
+            }
+        }.getOrNull()
+
+        private fun prepareAssetFile(
+            context: Context,
+            assetName: String,
+            expectedHash: String?,
+            expectedBytes: Long? = null,
+        ): String {
+            val file = File(context.filesDir, assetName)
+            val versionFile = File(context.filesDir, "$assetName.sha256")
+            val cachedHash = runCatching {
+                if (versionFile.isFile) versionFile.readText(Charsets.UTF_8).trim() else null
+            }.getOrNull()
+            val sizeValid = file.isFile && file.length() > 0L && (expectedBytes == null || file.length() == expectedBytes)
+            if (sizeValid && expectedHash != null && cachedHash == expectedHash) {
+                return file.absolutePath
+            }
+            val tmp = File(context.filesDir, "$assetName.tmp")
+            val digest = MessageDigest.getInstance("SHA-256")
+            var writtenBytes = 0L
+            context.assets.open(assetName).use { input ->
+                FileOutputStream(tmp, false).use { output ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read < 0) break
+                        if (read > 0) {
+                            digest.update(buf, 0, read)
+                            output.write(buf, 0, read)
+                            writtenBytes += read
+                        }
+                    }
+                }
+            }
+            if (expectedBytes != null && writtenBytes != expectedBytes) {
+                tmp.delete()
+                error("ONNX asset $assetName size mismatch: expected=$expectedBytes actual=$writtenBytes")
+            }
+            val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+            if (expectedHash != null && actualHash != expectedHash) {
+                tmp.delete()
+                error("ONNX asset $assetName SHA-256 mismatch")
+            }
+            if (file.exists() && !file.delete()) {
+                tmp.delete()
+                error("Unable to replace staged ONNX asset $assetName")
+            }
+            check(tmp.renameTo(file)) { "Unable to stage ONNX asset $assetName" }
+            if (expectedHash != null) versionFile.writeText(expectedHash, Charsets.UTF_8)
+            return file.absolutePath
         }
     }
 }

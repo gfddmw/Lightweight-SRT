@@ -193,18 +193,12 @@ class CtcPrefixBeamDecoderMbrTest {
         )
         assertEquals(listOf(10, 20, 30), mbrWinner)
 
-        // Tie-break check: two symmetric 2-candidate options with identical expected risk -> higher MAP wins
-        val tieAlts = listOf(
-            CtcDecodeAlternative(tokenIds = listOf(4, 5), logScore = -3.0, relativeWeight = 0.5f),
-            CtcDecodeAlternative(tokenIds = listOf(4, 6), logScore = -2.0, relativeWeight = 0.5f),
-        )
-        // Make combined scores nearly equal? Wait: if scores are equal (-2.5 vs -2.5), candidate 0 wins;
-        // if 3 symmetric pairwise-equidistant candidates have equal risk via LM offset, higher MAP wins:
+        // Tie-break check: two symmetric 2-candidate options with equal expected risk (within 1e-12) -> higher MAP wins
         val equalRiskAlts = listOf(
             CtcDecodeAlternative(tokenIds = listOf(4, 5), logScore = -2.0, relativeWeight = 0.5f),
             CtcDecodeAlternative(tokenIds = listOf(4, 6), logScore = -2.0, relativeWeight = 0.5f),
         )
-        // With lmScores = [0.0, 1e-14], risk[0] = p1 * 1, risk[1] = p0 * 1, |risk0 - risk1| < 1e-12,
+        // With lmScores = [0.0, 1e-13], risk[0] = p1 * 1, risk[1] = p0 * 1, |risk0 - risk1| < 1e-12,
         // and scores[1] > scores[0] so candidate 1 wins tie-break, matching Python `neural_gloss_lm.py`!
         val tieBreakWinner = GlossLmMbrRescorer.rescoreNbestMbr(
             alternatives = equalRiskAlts,
