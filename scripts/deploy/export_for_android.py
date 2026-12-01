@@ -112,16 +112,26 @@ class CslDailyAndroidWrapper(nn.Module):
 
 
 def _detect_sequence_head_config(state: dict) -> dict:
-    holistic_ctx = "geom_asym" if any(k.startswith("holistic_context_head.") for k in state) else "none"
+    if any(k.startswith("holistic_context_head.gate_proj.") for k in state):
+        holistic_ctx = "geom_asym_gated"
+    elif any(k.startswith("holistic_context_head.") for k in state):
+        holistic_ctx = "geom_asym"
+    else:
+        holistic_ctx = "none"
     encoder_arch = "holistic_early_fusion" if any(k.startswith("encoder.hand_stem.") for k in state) else "stgcn"
-    if any(key.startswith("sequence_head.blocks.") for key in state):
+    has_conformer_v2 = any(
+        key.startswith("sequence_head.blocks.")
+        and ("rel_pos_emb" in key or "conv_dw_long" in key)
+        for key in state
+    )
+    if has_conformer_v2 or any(key.startswith("sequence_head.blocks.") for key in state):
         w0 = state.get("sequence_head.blocks.0.qkv.weight")
         hidden = int(w0.shape[1] // 2) if w0 is not None else 256
         layers = 0
         while f"sequence_head.blocks.{layers}.qkv.weight" in state:
             layers += 1
         return {
-            "sequence_head": "transformer",
+            "sequence_head": "conformer_v2" if has_conformer_v2 else "transformer",
             "seq_hidden": hidden,
             "seq_layers": max(layers, 1),
             "holistic_context_head": holistic_ctx,

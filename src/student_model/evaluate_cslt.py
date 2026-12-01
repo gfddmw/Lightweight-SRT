@@ -220,7 +220,7 @@ def resolve_sequence_head_config(
     requested_dropout=None,
 ):
     """Resolve optional sequence context head from checkpoint keys or metadata."""
-    valid_types = {'auto', 'none', 'bilstm', 'transformer'}
+    valid_types = {'auto', 'none', 'bilstm', 'transformer', 'conformer_v2'}
     if requested_type not in valid_types:
         raise ValueError(f"Unsupported sequence head: {requested_type}")
 
@@ -230,6 +230,11 @@ def resolve_sequence_head_config(
         key.startswith('sequence_head.lstm.')
         for key in checkpoint_state
     )
+    has_conformer_v2_keys = any(
+        key.startswith('sequence_head.blocks.')
+        and ('rel_pos_emb' in key or 'conv_dw_long' in key)
+        for key in checkpoint_state
+    )
     has_transformer_keys = any(
         key.startswith('sequence_head.blocks.')
         for key in checkpoint_state
@@ -237,7 +242,9 @@ def resolve_sequence_head_config(
     metadata_type = run_metadata.get('sequence_head')
     if requested_type == 'auto':
         if checkpoint_state:
-            if has_transformer_keys:
+            if has_conformer_v2_keys:
+                seq_type = 'conformer_v2'
+            elif has_transformer_keys:
                 seq_type = 'transformer'
             elif has_bilstm_keys:
                 seq_type = 'bilstm'
@@ -255,7 +262,7 @@ def resolve_sequence_head_config(
         w_key = 'sequence_head.lstm.weight_ih_l0'
         if w_key in checkpoint_state:
             hidden = int(checkpoint_state[w_key].shape[0] // 4)
-    elif hidden is None and seq_type == 'transformer':
+    elif hidden is None and seq_type in ('transformer', 'conformer_v2'):
         w_key = 'sequence_head.blocks.0.qkv.weight'
         if w_key in checkpoint_state:
             hidden = int(checkpoint_state[w_key].shape[1] // 2)
@@ -269,7 +276,7 @@ def resolve_sequence_head_config(
             inferred_layers += 1
         if inferred_layers > 0:
             layers = inferred_layers
-    elif layers is None and seq_type == 'transformer':
+    elif layers is None and seq_type in ('transformer', 'conformer_v2'):
         inferred_layers = 0
         while f'sequence_head.blocks.{inferred_layers}.qkv.weight' in checkpoint_state:
             inferred_layers += 1
@@ -301,12 +308,16 @@ def resolve_holistic_context_head_config(
     requested_dropout=None,
 ):
     """Resolve optional holistic77 context residual head from checkpoint or metadata."""
-    valid_types = {'auto', 'none', 'geom_asym'}
+    valid_types = {'auto', 'none', 'geom_asym', 'geom_asym_gated'}
     if requested_type not in valid_types:
         raise ValueError(f"Unsupported holistic context head: {requested_type}")
 
     checkpoint_state = checkpoint_state or {}
     run_metadata = run_metadata or {}
+    has_gated_ctx_keys = any(
+        key.startswith('holistic_context_head.gate_proj.')
+        for key in checkpoint_state
+    )
     has_ctx_keys = any(
         key.startswith('holistic_context_head.')
         for key in checkpoint_state
@@ -314,7 +325,12 @@ def resolve_holistic_context_head_config(
     metadata_type = run_metadata.get('holistic_context_head')
     if requested_type == 'auto':
         if checkpoint_state:
-            ctx_type = 'geom_asym' if has_ctx_keys else 'none'
+            if has_gated_ctx_keys:
+                ctx_type = 'geom_asym_gated'
+            elif has_ctx_keys:
+                ctx_type = 'geom_asym'
+            else:
+                ctx_type = 'none'
         elif metadata_type in valid_types - {'auto'}:
             ctx_type = metadata_type
         else:
@@ -730,7 +746,7 @@ def main():
     )
     parser.add_argument(
         '--sequence_head',
-        choices=('auto', 'none', 'bilstm', 'transformer'),
+        choices=('auto', 'none', 'bilstm', 'transformer', 'conformer_v2'),
         default='auto',
         help='Optional sequence head; auto detects it from checkpoint/metadata (default: auto)',
     )
