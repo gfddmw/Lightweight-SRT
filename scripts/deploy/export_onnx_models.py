@@ -210,24 +210,82 @@ class T5OnnxDecoderStep(nn.Module):
         return (logits, *present_out)
 
 
+FORBIDDEN_EXPORT_SUBSTRINGS = (
+    "aux_aed",
+    "aux_decoder",
+    "local_gloss",
+    "feat_kd_proj",
+)
+
+
+def find_forbidden_onnx_nodes(model: onnx.ModelProto) -> list[str]:
+    """Return any node/input/output/initializer names referencing training-only modules."""
+    matches: list[str] = []
+    for init in model.graph.initializer:
+        low = init.name.lower()
+        if any(s in low for s in FORBIDDEN_EXPORT_SUBSTRINGS):
+            matches.append(f"initializer:{init.name}")
+    for node in model.graph.node:
+        names = [node.name, *node.input, *node.output]
+        for n in names:
+            low = n.lower()
+            if any(s in low for s in FORBIDDEN_EXPORT_SUBSTRINGS):
+                matches.append(f"node:{node.op_type}:{n}")
+                break
+    return matches
+
+
+def _extract_eval_state_dict(raw_payload) -> dict[str, torch.Tensor]:
+    if isinstance(raw_payload, dict):
+        ema = raw_payload.get("ema_state_dict")
+        if isinstance(ema, dict) and isinstance(ema.get("module_state_dict"), dict):
+            raw_state = ema["module_state_dict"]
+        else:
+            raw_state = raw_payload.get("model_state_dict") or raw_payload.get("state_dict") or raw_payload
+    else:
+        raise TypeError(f"Unsupported checkpoint payload: {type(raw_payload)!r}")
+    return {k.removeprefix("module."): v for k, v in raw_state.items()}
+
+
 @torch.inference_mode()
-def export_d5_onnx(out_dir: Path) -> dict:
-    print("\n=== [1/2] Exporting Stage D5 Recognizer to ONNX (FP32 + FP16) ===", flush=True)
-    ckpt = CONTRACT.checkpoint_path.resolve()
-    ckpt_sha = sha256_file(ckpt)
-    assert ckpt_sha == CONTRACT.checkpoint_sha256, f"Checkpoint SHA mismatch: {ckpt_sha}"
+def export_d5_onnx(
+    out_dir: Path,
+    checkpoint_path: Path | None = None,
+    model_stem: str = "csl_daily_holistic77_conformer3_v2",
+    expected_checkpoint_sha256: str | None = None,
+    decoder_cfg: dict | None = None,
+) -> dict:
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    label = "Stage D5" if checkpoint_path is None else f"Parameterized ({model_stem})"
+    print(f"\n=== [1/2] Exporting {label} Recognizer to ONNX (FP32 + FP16) ===", flush=True)
+
+    if checkpoint_path is None:
+        ckpt = CONTRACT.checkpoint_path.resolve()
+        ckpt_sha = sha256_file(ckpt)
+        pinned_sha = expected_checkpoint_sha256 if expected_checkpoint_sha256 is not None else CONTRACT.checkpoint_sha256
+        assert ckpt_sha == pinned_sha, f"Checkpoint SHA mismatch: {ckpt_sha}"
+    else:
+        ckpt = Path(checkpoint_path).resolve()
+        if not ckpt.is_file():
+            raise FileNotFoundError(f"Recognizer checkpoint not found: {ckpt}")
+        ckpt_sha = sha256_file(ckpt)
+        if expected_checkpoint_sha256 is not None:
+            assert ckpt_sha == expected_checkpoint_sha256, (
+                f"Checkpoint SHA mismatch: got {ckpt_sha}, expected {expected_checkpoint_sha256}"
+            )
 
     raw_payload = torch.load(ckpt, map_location="cpu", weights_only=False)
-    raw_state = raw_payload.get("model_state_dict") or raw_payload.get("state_dict") or raw_payload
-    raw_state = {k.removeprefix("module."): v for k, v in raw_state.items()}
+    raw_state = _extract_eval_state_dict(raw_payload)
     seq_cfg = _detect_sequence_head_config(raw_state)
     model = _build_model(**seq_cfg)
-    _load_weights(model, ckpt)
+    model.load_state_dict(raw_state, strict=True)
+    total_parameters = int(sum(p.numel() for p in model.parameters()))
     wrapper = CslDailyAndroidWrapper(model).eval()
 
     example = torch.randn(1, 3, 96, CONTRACT.point_count, 1, dtype=torch.float32) * 0.1
-    fp32_path = out_dir / "csl_daily_holistic77_conformer3_v2_fp32.onnx"
-    fp16_path = out_dir / "csl_daily_holistic77_conformer3_v2_fp16.onnx"
+    fp32_path = out_dir / f"{model_stem}_fp32.onnx"
+    fp16_path = out_dir / f"{model_stem}_fp16.onnx"
 
     t0 = time.perf_counter()
     torch.onnx.export(
@@ -274,8 +332,15 @@ def export_d5_onnx(out_dir: Path) -> dict:
         ],
     )
     m_fp16 = _prune_unused_initializers(m_fp16)
+    aux_nodes = find_forbidden_onnx_nodes(m_fp16)
+    assert not aux_nodes, f"Training-only auxiliary tensors leaked into ONNX graph: {aux_nodes[:10]}"
     onnx.save(m_fp16, str(fp16_path))
-    print(f"  Exported FP16 ONNX: {fp16_path.stat().st_size / 1e6:.2f} MB", flush=True)
+    fp16_bytes = fp16_path.stat().st_size
+    fp16_mib = fp16_bytes / (1024.0 * 1024.0)
+    print(f"  Exported FP16 ONNX: {fp16_bytes / 1e6:.2f} MB ({fp16_mib:.2f} MiB)", flush=True)
+    assert fp16_bytes < 50 * 1024 * 1024, (
+        f"Exported FP16 ONNX exceeds 50 MiB budget: {fp16_mib:.2f} MiB ({fp16_bytes} bytes)"
+    )
 
     # Verify variable lengths and real CSL-Daily Dev-20 samples
     sess_opts = ort.SessionOptions()
@@ -284,17 +349,26 @@ def export_d5_onnx(out_dir: Path) -> dict:
     sess_fp32 = ort.InferenceSession(str(fp32_path), sess_opts, providers=["CPUExecutionProvider"])
     sess_fp16 = ort.InferenceSession(str(fp16_path), sess_opts, providers=["CPUExecutionProvider"])
 
+    dynamic_length_parity: dict[str, dict] = {}
     for t_len in [16, 32, 64, 96, 160, 208]:
         x = np.random.RandomState(t_len).randn(1, 3, t_len, 77, 1).astype(np.float32) * 0.1
         y_e = wrapper(torch.from_numpy(x)).numpy()
         y_32 = sess_fp32.run(None, {"joints": x})[0]
         y_16 = sess_fp16.run(None, {"joints": x})[0]
         assert y_32.shape == y_e.shape and y_16.shape == y_e.shape
-        assert np.isfinite(y_16).all()
+        assert np.isfinite(y_32).all(), f"Non-finite FP32 ONNX output at T={t_len}"
+        assert np.isfinite(y_16).all(), f"Non-finite FP16 ONNX output at T={t_len}"
+        dynamic_length_parity[str(t_len)] = {
+            "out_steps": int(y_16.shape[1]),
+            "fp32_max_abs_diff": float(np.max(np.abs(y_32 - y_e))),
+            "fp16_max_abs_diff": float(np.max(np.abs(y_16 - y_e))),
+        }
 
     # Real CSL-Daily Dev-20 parity check
     dev_index = json.loads((PROJECT_ROOT / "data/csl_daily/vocabularies/global_index.json").read_text(encoding="utf-8"))
-    dev_ids = [sid for sid, meta in dev_index.items() if meta.get("split") == "dev"][:20]
+    dev_ids = [sid for sid, meta in dev_index.items() if meta.get("subset") == "dev"][:20]
+    if not dev_ids:
+        dev_ids = [sid for sid, meta in dev_index.items() if meta.get("split") == "dev"][:20]
     if not dev_ids:
         dev_ids = sorted(p.stem for p in (PROJECT_ROOT / "processed/csl_daily/skeletons77").glob("*.npy"))[:20]
     skel_dir = PROJECT_ROOT / "processed/csl_daily/skeletons77"
@@ -330,6 +404,8 @@ def export_d5_onnx(out_dir: Path) -> dict:
         y_16 = sess_fp16.run(None, {"joints": x})[0]
         lat_16.append((time.perf_counter() - t_b) * 1000.0)
 
+        assert np.isfinite(y_32).all(), f"Non-finite FP32 ONNX output on Dev sample {sid}"
+        assert np.isfinite(y_16).all(), f"Non-finite FP16 ONNX output on Dev sample {sid}"
         max_diff_32 = max(max_diff_32, float(np.max(np.abs(y_32 - y_e))))
         max_diff_16 = max(max_diff_16, float(np.max(np.abs(y_16 - y_e))))
         g_e = greedy_collapse(y_e[0])
@@ -344,15 +420,34 @@ def export_d5_onnx(out_dir: Path) -> dict:
         flush=True,
     )
 
+    decoder_manifest = {
+        "type": "ctc_prefix_beam",
+        "blank_id": CONTRACT.blank_id,
+        "token_min_id": CONTRACT.token_min_id,
+        "token_max_id": CONTRACT.token_max_id,
+        "temperature": CONTRACT.temperature,
+        "blank_bias": CONTRACT.blank_bias,
+        "beam_width": CONTRACT.beam_width,
+        "token_top_k": CONTRACT.token_top_k,
+    }
+    if decoder_cfg:
+        decoder_manifest.update(decoder_cfg)
+
     manifest = {
         "schema_version": 3,
         "runtime": "onnxruntime_mobile",
         "precision": "fp16",
+        "architecture": seq_cfg,
+        "total_parameters": total_parameters,
         "model_asset": fp16_path.name,
         "model_sha256": sha256_file(fp16_path),
-        "model_bytes": fp16_path.stat().st_size,
+        "model_bytes": fp16_bytes,
+        "model_mib": round(fp16_mib, 4),
         "fp32_bytes": fp32_path.stat().st_size,
+        "source_checkpoint": str(ckpt),
         "source_checkpoint_sha256": ckpt_sha,
+        "auxiliary_nodes_found": aux_nodes,
+        "dynamic_length_parity": dynamic_length_parity,
         "dev20_parity": {
             "fp32_max_abs_diff": max_diff_32,
             "fp32_greedy_mismatches": greedy_mm_32,
@@ -361,16 +456,7 @@ def export_d5_onnx(out_dir: Path) -> dict:
             "desktop_4t_fp32_mean_ms": float(np.mean(lat_32)),
             "desktop_4t_fp16_mean_ms": float(np.mean(lat_16)),
         },
-        "decoder": {
-            "type": "ctc_prefix_beam",
-            "blank_id": CONTRACT.blank_id,
-            "token_min_id": CONTRACT.token_min_id,
-            "token_max_id": CONTRACT.token_max_id,
-            "temperature": CONTRACT.temperature,
-            "blank_bias": CONTRACT.blank_bias,
-            "beam_width": CONTRACT.beam_width,
-            "token_top_k": CONTRACT.token_top_k,
-        },
+        "decoder": decoder_manifest,
     }
     (out_dir / f"{fp16_path.name}.manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -613,25 +699,40 @@ def export_t5_onnx(out_dir: Path, checkpoint_path: Path = DEFAULT_T5_CHECKPOINT)
     return manifest
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
+    parser.add_argument("--recognizer-checkpoint", type=Path, default=None)
+    parser.add_argument("--recognizer-stem", type=str, default="csl_daily_holistic77_conformer3_v2")
+    parser.add_argument("--recognizer-only", action="store_true")
     parser.add_argument("--copy-to-android", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    d5_m = export_d5_onnx(args.output_dir)
-    t5_m = export_t5_onnx(args.output_dir)
+    d5_m = export_d5_onnx(
+        args.output_dir,
+        checkpoint_path=args.recognizer_checkpoint,
+        model_stem=args.recognizer_stem,
+    )
+    t5_m = None
+    if not args.recognizer_only:
+        t5_m = export_t5_onnx(args.output_dir)
 
     if args.copy_to_android:
         assets = PROJECT_ROOT / "android" / "app" / "src" / "main" / "assets"
-        for fn in [
+        files_to_copy = [
             d5_m["model_asset"],
             f"{d5_m['model_asset']}.manifest.json",
-            t5_m["encoder_asset"],
-            t5_m["decoder_asset"],
-            "gloss_sentence_onnx_manifest.json",
-        ]:
+        ]
+        if t5_m is not None:
+            files_to_copy.extend(
+                [
+                    t5_m["encoder_asset"],
+                    t5_m["decoder_asset"],
+                    "gloss_sentence_onnx_manifest.json",
+                ]
+            )
+        for fn in files_to_copy:
             shutil.copy2(args.output_dir / fn, assets / fn)
         print(f"\nCopied ONNX assets to {assets}", flush=True)
 
