@@ -34,7 +34,6 @@ from scripts.deploy.export_for_android import (
     CslDailyAndroidWrapper,
     _build_model,
     _detect_sequence_head_config,
-    _load_weights,
 )
 from src.student_model.architecture.mobile_chinese_t5 import MobileChineseT5
 

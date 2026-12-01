@@ -71,6 +71,7 @@ def validate_frozen_test_guards(
     d7_checkpoint: Path | None,
     lm_onnx: Path,
     lm_manifest: Path,
+    d7_onnx_fp16: Path | None = None,
 ) -> tuple[dict, Path]:
     """Fail-closed validation before any access to ``subset='test'``."""
     if not confirm_single_blind_test:
@@ -112,12 +113,24 @@ def validate_frozen_test_guards(
     if not resolved_ckpt.is_file():
         raise FileNotFoundError(f"Stage D7 checkpoint not found: {resolved_ckpt}")
 
+    if d7_onnx_fp16 is not None and not d7_onnx_fp16.is_file():
+        raise FileNotFoundError(f"Requested --d7-onnx-fp16 not found: {d7_onnx_fp16}")
+
     if not lm_onnx.is_file():
         raise FileNotFoundError(f"Pocket ONNX Gloss LM model not found: {lm_onnx}")
     if not lm_manifest.is_file():
         raise FileNotFoundError(f"Pocket ONNX Gloss LM manifest not found: {lm_manifest}")
 
     return oof_data, resolved_ckpt
+
+
+def _load_joint_only_tensor(skel_dir: Path, sid: str) -> np.ndarray:
+    arr = np.load(skel_dir / f"{sid}.npy")
+    if arr.ndim == 3 and arr.shape[1] == 77 and arr.shape[2] >= 3:
+        return np.transpose(arr[:, :, :3], (2, 0, 1))[None, :, :, :, None].astype(np.float32)
+    if arr.ndim == 3 and arr.shape[0] >= 3 and arr.shape[2] == 77:
+        return arr[:3][None, :, :, :, None].astype(np.float32)
+    raise RuntimeError(f"Unexpected skeleton shape for {sid}: {arr.shape}")
 
 
 @torch.no_grad()
@@ -127,7 +140,9 @@ def _cache_test_logits_for_checkpoint(
     global_index_path: Path,
     device: torch.device,
     batch_size: int = 8,
-) -> tuple[list[dict], dict]:
+    onnx_parity_count: int = 0,
+) -> tuple[list[dict], dict, list[tuple[str, np.ndarray, np.ndarray]]]:
+    from scripts.deploy.export_for_android import CslDailyAndroidWrapper
     from scripts.evaluation.run_trajectory_soup import (
         build_cslt_model_from_state,
         resolve_effective_skeleton_config,
@@ -150,11 +165,12 @@ def _cache_test_logits_for_checkpoint(
 
     sk_cfg = resolve_effective_skeleton_config(run_metadata)
     layout = sk_cfg["layout"]
+    resolved_skel_dir = Path(sk_cfg["skeleton_dir"]) if sk_cfg.get("skeleton_dir") else SKELETONS77_DIR
     test_ds = CSLTDataset(
         global_index_path=str(global_index_path),
         subset="test",
         in_channels=3,
-        skeleton_dir=sk_cfg["skeleton_dir"],
+        skeleton_dir=str(resolved_skel_dir),
         hand42_skeleton_dir=sk_cfg.get("hand42_skeleton_dir"),
         expected_num_points=sk_cfg["expected_num_points"],
         load_teacher=False,
@@ -197,18 +213,30 @@ def _cache_test_logits_for_checkpoint(
                 }
             )
 
+    unpadded_refs: list[tuple[str, np.ndarray, np.ndarray]] = []
+    if onnx_parity_count > 0:
+        # Match export_onnx_models.py exactly: unpadded batch_size=1 via CslDailyAndroidWrapper on CPU FP32
+        model.to("cpu").eval()
+        wrapper = CslDailyAndroidWrapper(model).eval()
+        for item in cached[:onnx_parity_count]:
+            sid = item["vid"]
+            x = _load_joint_only_tensor(resolved_skel_dir, sid)
+            y_ref = wrapper(torch.from_numpy(x)).detach().float().cpu().numpy()[0]
+            unpadded_refs.append((sid, x, y_ref))
+        del wrapper
+
     del model
+    gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
-    return cached, arch_info
+    return cached, arch_info, unpadded_refs
 
 
 def _audit_onnx_fp16_parity_on_test20(
     onnx_fp16_path: Path,
-    test_items: Sequence[dict],
-    skel_dir: Path,
+    unpadded_refs: Sequence[tuple[str, np.ndarray, np.ndarray]],
 ) -> dict:
-    """Verify FP16 ONNX recognizer parity against cached FP32 PyTorch logits on first 20 Test clips."""
+    """Verify FP16 ONNX recognizer parity against unpadded batch_size=1 FP32 PyTorch references."""
     opts = ort.SessionOptions()
     opts.intra_op_num_threads = 4
     opts.inter_op_num_threads = 1
@@ -228,20 +256,11 @@ def _audit_onnx_fp16_parity_on_test20(
     greedy_mismatches = 0
     latencies_ms: list[float] = []
     checked = 0
-    for item in test_items[:20]:
-        sid = item["vid"]
-        arr = np.load(skel_dir / f"{sid}.npy")
-        if arr.ndim == 3 and arr.shape[1] == 77 and arr.shape[2] >= 3:
-            x = np.transpose(arr[:, :, :3], (2, 0, 1))[None, :, :, :, None].astype(np.float32)
-        elif arr.ndim == 3 and arr.shape[0] >= 3 and arr.shape[2] == 77:
-            x = arr[:3][None, :, :, :, None].astype(np.float32)
-        else:
-            raise RuntimeError(f"Unexpected skeleton shape for {sid}: {arr.shape}")
+    for sid, x, y_pt in unpadded_refs:
         t0 = time.perf_counter()
         y_onnx = sess.run(None, {"joints": x})[0][0]
         latencies_ms.append((time.perf_counter() - t0) * 1000.0)
         assert np.isfinite(y_onnx).all(), f"Non-finite FP16 ONNX output on Test sample {sid}"
-        y_pt = item["logits"].numpy()
         assert y_onnx.shape == y_pt.shape, f"Shape mismatch on {sid}: {y_onnx.shape} vs {y_pt.shape}"
         max_abs_diff = max(max_abs_diff, float(np.max(np.abs(y_onnx - y_pt))))
         if _greedy_collapse(y_onnx) != _greedy_collapse(y_pt):
@@ -250,10 +269,11 @@ def _audit_onnx_fp16_parity_on_test20(
 
     return {
         "onnx_fp16_path": str(onnx_fp16_path.resolve()),
+        "reference_mode": "unpadded_batch1_pytorch_fp32_android_wrapper",
         "samples_checked": checked,
         "fp16_vs_fp32_max_abs_diff": max_abs_diff,
         "fp16_greedy_mismatches": greedy_mismatches,
-        "desktop_4t_mean_ms": float(np.mean(latencies_ms)),
+        "desktop_4t_mean_ms": float(np.mean(latencies_ms)) if latencies_ms else 0.0,
     }
 
 
@@ -290,6 +310,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         d7_checkpoint=args.d7_checkpoint,
         lm_onnx=args.lm_onnx,
         lm_manifest=args.lm_manifest,
+        d7_onnx_fp16=args.d7_onnx_fp16,
     )
 
     from scripts.deploy.export_neural_gloss_lm_onnx import ort_score_sequences, sha256_file
@@ -335,8 +356,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     lm_cfg = dict(oof_data["frozen_pocket_lm_config"])
 
     print(f"[Stage D7 Frozen Test] Caching Test-1176 logits for {d7_ckpt.name}...", flush=True)
-    test_items, arch_info = _cache_test_logits_for_checkpoint(
-        d7_ckpt, global_index_path=args.global_index_path, device=device
+    test_items, arch_info, unpadded_refs = _cache_test_logits_for_checkpoint(
+        d7_ckpt,
+        global_index_path=args.global_index_path,
+        device=device,
+        onnx_parity_count=20 if args.d7_onnx_fp16 is not None else 0,
     )
     num_sentences = len(test_items)
     num_ref_tokens = sum(len(it["ref_ids"]) for it in test_items)
@@ -345,11 +369,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     onnx_parity = None
     if args.d7_onnx_fp16 is not None:
-        if not args.d7_onnx_fp16.is_file():
-            raise FileNotFoundError(f"Requested --d7-onnx-fp16 not found: {args.d7_onnx_fp16}")
-        onnx_parity = _audit_onnx_fp16_parity_on_test20(args.d7_onnx_fp16, test_items, SKELETONS77_DIR)
+        onnx_parity = _audit_onnx_fp16_parity_on_test20(args.d7_onnx_fp16, unpadded_refs)
+        del unpadded_refs
+        gc.collect()
         print(
-            f"[Stage D7 Frozen Test] ONNX FP16 vs FP32 Test-20 parity: "
+            f"[Stage D7 Frozen Test] ONNX FP16 vs unpadded b=1 FP32 Test-20 parity: "
             f"max_diff={onnx_parity['fp16_vs_fp32_max_abs_diff']:.2e}, "
             f"greedy_mm={onnx_parity['fp16_greedy_mismatches']}/20",
             flush=True,

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import gc
 import json
 import math
 from pathlib import Path
@@ -590,17 +591,36 @@ def run_two_stage_nested_oof_from_pool(
         "token_top_k": int(token_top_k),
     }
 
+    b_f0 = tier_b["fold0_fit_for_fold1"]
+    b_f1 = tier_b["fold1_fit_for_fold0"]
     c_f0 = tier_c["fold0_fit_for_fold1"]
     c_f1 = tier_c["fold1_fit_for_fold0"]
+    s0 = float(c_f0["posterior_scale"])
+    s1 = float(c_f1["posterior_scale"])
+
+    # posterior_scale == 0.0 is a discrete sentinel for MAP (beta = +inf), never a continuous value.
+    if tier_c["oof_errors"] >= tier_b["oof_errors"] or (s0 <= 0.0 and s1 <= 0.0):
+        frozen_lm_weight = round(0.5 * (b_f0["lm_weight"] + b_f1["lm_weight"]), 4)
+        frozen_word_bonus = round(0.5 * (b_f0["word_bonus"] + b_f1["word_bonus"]), 4)
+        frozen_posterior_scale = 0.0
+    elif s0 > 0.0 and s1 > 0.0:
+        frozen_lm_weight = round(0.5 * (c_f0["lm_weight"] + c_f1["lm_weight"]), 4)
+        frozen_word_bonus = round(0.5 * (c_f0["word_bonus"] + c_f1["word_bonus"]), 4)
+        frozen_posterior_scale = round(0.5 * (s0 + s1), 4)
+    else:
+        frozen_lm_weight = round(0.5 * (c_f0["lm_weight"] + c_f1["lm_weight"]), 4)
+        frozen_word_bonus = round(0.5 * (c_f0["word_bonus"] + c_f1["word_bonus"]), 4)
+        frozen_posterior_scale = round(max(s0, s1), 4)
+
     frozen_pocket_lm_config = {
         "temperature": consensus_temp,
         "blank_bias": consensus_bias,
         "beam_width": int(beam_width),
         "nbest_size": int(nbest_size),
         "token_top_k": int(token_top_k),
-        "lm_weight": round(0.5 * (c_f0["lm_weight"] + c_f1["lm_weight"]), 4),
-        "word_bonus": round(0.5 * (c_f0["word_bonus"] + c_f1["word_bonus"]), 4),
-        "posterior_scale": round(0.5 * (c_f0["posterior_scale"] + c_f1["posterior_scale"]), 4),
+        "lm_weight": frozen_lm_weight,
+        "word_bonus": frozen_word_bonus,
+        "posterior_scale": frozen_posterior_scale,
     }
 
     return {
@@ -729,6 +749,7 @@ def run_stage_d7_nested_oof_eval(
                 sb_cached, id_to_gloss, beam_width=10, token_top_k=12, allowed_token_ids=allowed
             )
             del sb_cached
+            gc.collect()
             single_best_record = {
                 "checkpoint": str(single_best_ckpt.resolve()),
                 "same_as_winning": False,
@@ -1013,7 +1034,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         save_manifest()
         rc = run_logged(
             build_stage_d7_cmd(d7_dir, resume_ckpt=resume_ckpt, epochs=args.epochs, seed=args.seed),
-            d7_dir / "train.log",
+            d7_dir / "queue_train.log",
         )
         if rc != 0:
             manifest["stages"]["stage_d7_train"]["status"] = f"failed_rc_{rc}"
@@ -1068,6 +1089,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         manifest["stages"]["stage_d7_nested_oof_eval"]["dev_gates"] = oof_payload["dev_gates"]
         manifest["stages"]["stage_d7_nested_oof_eval"]["completed_at"] = utc_now()
         save_manifest()
+        del oof_payload
+        gc.collect()
 
     # ── Stage 4: Parameterized FP16 ONNX Export (< 50 MiB) + Dev-20 Parity ──
     if manifest["stages"].get("stage_d7_onnx_export", {}).get("status") != "completed":

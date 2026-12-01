@@ -31,6 +31,7 @@ def _parse_flag_map(cmd: list[str]) -> dict[str, str | bool]:
 
 def test_build_stage_d7_cmd_cli_contract_and_no_forbidden_flags(tmp_path: Path):
     from scripts.train.run_stage_d7_queue import build_stage_d7_cmd
+    from src.student_model import train_cslt
 
     work_dir = tmp_path / "d7_work"
     cmd = build_stage_d7_cmd(work_dir)
@@ -124,12 +125,20 @@ def test_build_stage_d7_cmd_cli_contract_and_no_forbidden_flags(tmp_path: Path):
     ):
         assert forbidden not in flags, f"Forbidden flag {forbidden} found in Stage D7 command"
 
-    # Smoke mode overrides
-    smoke_flags = _parse_flag_map(build_stage_d7_cmd(work_dir, smoke=True))
+    # Direct validation through train_cslt's actual parser and validator
+    parser = train_cslt.build_arg_parser()
+    parsed_full = parser.parse_args(cmd[5:])
+    train_cslt.validate_args(parsed_full)
+
+    # Smoke mode overrides + direct parser/validator verification
+    smoke_cmd = build_stage_d7_cmd(work_dir, smoke=True)
+    smoke_flags = _parse_flag_map(smoke_cmd)
     assert smoke_flags["--epochs"] == "1"
     assert smoke_flags["--max_train_batches"] == "32"
     assert smoke_flags["--warmup_epochs"] == "0"
     assert "--early_stopping_patience" not in smoke_flags
+    parsed_smoke = parser.parse_args(smoke_cmd[5:])
+    train_cslt.validate_args(parsed_smoke)
 
     # Resume mode replaces hand42 init with resume_checkpoint
     ckpt = tmp_path / "epoch_5_loss_1.2345.pt"
@@ -144,13 +153,14 @@ def test_two_stage_nested_oof_is_zero_leakage_and_deterministic():
     n = 20
     refs = [[10, 11, 12, 13] for _ in range(n)]
 
-    # Build a 2-entry pool where:
-    # - Entry 0 (T=1.7, b=-0.40) wins pure acoustic on fold0 (even), loses on fold1 (odd).
-    # - Entry 1 (T=1.9, b=-0.25) wins pure acoustic on fold1 (odd), loses on fold0 (even).
-    # Within each entry, candidate 0 is pure acoustic top-1 (2 errors on its winning fold, 4 on the other),
-    # while candidate 1 has HIGHER LM score and 0 errors ONLY when selected via lm_weight=0.15!
-    # Also craft a decoy candidate 2 on the NON-winning entry to verify Stage 2 stays strictly locked
-    # to each fold's Stage 1 (T*, b*) rather than re-picking (T, b).
+    # Build a 2-entry pool with a TRUE decoy on the non-winning entry:
+    # - Entry 0 (T=1.7, b=-0.40) wins pure acoustic on fold0 (even: c0_err=2 vs 4),
+    #   loses on fold1 (odd: c0_err=4 vs 2).
+    # - Entry 1 (T=1.9, b=-0.25) wins pure acoustic on fold1 (odd: c0_err=2 vs 4),
+    #   loses on fold0 (even: c0_err=4 vs 2).
+    # - DECOY: On the winning fold, c1 has 1 error (improving over c0's 2 errors),
+    #   while on the NON-winning fold, c1 has 0 errors! If Stage 2 were NOT locked to
+    #   Stage 1's (T*, b*), Stage 2 would jump to the OTHER entry to achieve 0 fit errors!
     def _make_entry(temp: float, bias: float, good_even: bool) -> dict:
         nbests = []
         nbest_scores = []
@@ -161,24 +171,20 @@ def test_two_stage_nested_oof_is_zero_leakage_and_deterministic():
         for i in range(n):
             is_even = (i % 2 == 0)
             wins_fold = is_even if good_even else (not is_even)
-            # Candidate 0: top-1 pure acoustic
-            # Candidate 1: better with positive lm_weight
             if wins_fold:
                 c0_toks = [10, 11, 99, 98]  # 2 errors
-                c1_toks = [10, 11, 12, 13]  # 0 errors
-                c0_err, c1_err = 2, 0
+                c1_toks = [10, 11, 12, 98]  # 1 error
+                c0_err, c1_err = 2, 1
             else:
                 c0_toks = [90, 91, 92, 93]  # 4 errors
-                c1_toks = [10, 91, 92, 93]  # 3 errors
-                c0_err, c1_err = 4, 3
+                c1_toks = [10, 11, 12, 13]  # 0 errors (DECOY on non-winning entry!)
+                c0_err, c1_err = 4, 0
 
             nb = [
                 {"tokens": c0_toks, "score": -1.0},
                 {"tokens": c1_toks, "score": -1.5},
             ]
-            # LM strongly favors c1 (-2.0) over c0 (-12.0): diff=+10.0, so at lmw=0.10 -> +1.0 > 0.5 acoustic gap
             lms = [-12.0, -2.0]
-            # Edit distance matrix between c0 and c1
             dist = sum(a != b for a, b in zip(c0_toks, c1_toks))
             emat = [[0, dist], [dist, 0]]
 
@@ -220,39 +226,150 @@ def test_two_stage_nested_oof_is_zero_leakage_and_deterministic():
         posterior_scales=(0.0, 0.5),
     )
 
-    # Determinism
     assert res1 == res2
 
-    # Stage 1 (Tier A): fold0 selects entry 0 (1.7, -0.40) -> evaluates on fold1 (10 * 4 = 40 errs)
-    #                   fold1 selects entry 1 (1.9, -0.25) -> evaluates on fold0 (10 * 4 = 40 errs)
+    # Stage 1 (Tier A): fold0 selects entry 0 (1.7, -0.40) -> evaluates on fold1 (40 errs)
+    #                   fold1 selects entry 1 (1.9, -0.25) -> evaluates on fold0 (40 errs)
     t_a = res1["tier_a_pure_acoustic"]
     assert t_a["fold0_fit_for_fold1"]["temperature"] == 1.7
     assert t_a["fold0_fit_for_fold1"]["blank_bias"] == -0.40
     assert t_a["fold1_fit_for_fold0"]["temperature"] == 1.9
     assert t_a["fold1_fit_for_fold0"]["blank_bias"] == -0.25
-    assert t_a["oof_errors"] == 80  # Strictly out-of-fold (zero leakage: in-fold would have been 40!)
+    assert t_a["oof_errors"] == 80
 
-    # Stage 2 (Tier B & C): strictly locked to Stage 1's (T*, b*) per fold!
+    # Stage 2 (Tier B & C): MUST remain strictly locked to Stage 1's (T*, b*) per fold
+    # despite the 0-error decoy on the other entry (so fit_errors == 10, NOT 0!).
     for tier_key in ("tier_b_pocket_lm_map", "tier_c_pocket_lm_mbr"):
         tier = res1[tier_key]
         assert tier["fold0_fit_for_fold1"]["temperature"] == 1.7
         assert tier["fold0_fit_for_fold1"]["blank_bias"] == -0.40
+        assert tier["fold0_fit_for_fold1"]["fit_errors"] == 10
         assert tier["fold1_fit_for_fold0"]["temperature"] == 1.9
         assert tier["fold1_fit_for_fold0"]["blank_bias"] == -0.25
-        # With LM favoring c1, out-of-fold errors drop from 4/sent to 3/sent => 60 errs total
-        assert tier["oof_errors"] == 60
+        assert tier["fold1_fit_for_fold0"]["fit_errors"] == 10
+        assert tier["oof_errors"] == 0  # Blind eval on the held-out fold gets 0 errors via c1
         assert tier["oof_errors"] == (
             tier["fold0_fit_for_fold1"]["eval_errors"] + tier["fold1_fit_for_fold0"]["eval_errors"]
         )
 
-    # Consensus frozen configs populated cleanly
     assert res1["frozen_acoustic_config"]["temperature"] == pytest.approx(1.8)
     assert res1["frozen_acoustic_config"]["blank_bias"] == pytest.approx(-0.325)
     assert res1["frozen_pocket_lm_config"]["lm_weight"] > 0.0
+    # Tier C (0 errs) did not beat Tier B (0 errs) => discrete sentinel freezes MAP (0.0)
+    assert res1["frozen_pocket_lm_config"]["posterior_scale"] == 0.0
+
+
+def test_posterior_scale_sentinel_consensus_never_averages_zero_with_positive():
+    """Verify mixed (0.5, 0.0) fold choices NEVER produce 0.25."""
+    from scripts.train.run_stage_d7_queue import run_two_stage_nested_oof_from_pool
+
+    n = 20
+    refs = [[10, 11, 12, 13] for _ in range(n)]
+
+    def _edit_mat(seqs: list[list[int]]) -> list[list[int]]:
+        return [[sum(a != b for a, b in zip(s1, s2)) for s2 in seqs] for s1 in seqs]
+
+    # Case A: fold0 picks sc=0.5, fold1 picks sc=0.0, AND Tier C strictly beats Tier B on OOF
+    # -> consensus must keep positive beta (0.5), NEVER 0.25.
+    nbests_a, scores_a, lens_a, mats_a, lms_a, errs_a = [], [], [], [], [], []
+    for i in range(n):
+        if i % 2 == 0:
+            # fold0: c0 & c1 form consensus centroid; c2 is highest-score isolated outlier.
+            # MAP always picks c2 (err=4); MBR (sc=0.5) picks c0 (err=0).
+            seqs = [[10, 11, 12, 13], [10, 11, 12, 99], [90, 91, 92, 93], [80, 81, 82, 83]]
+            sc = [-1.00, -1.10, -0.90, -2.50]
+            lm = [0.0, 0.0, 0.0, 0.0]
+            er = [0, 1, 4, 4]
+        else:
+            # fold1: c3 (isolated) has err=0 and wins ONLY under MAP at lmw=0.15 (-2.5 + 1.8 = -0.7).
+            # At fold0's lmw=0.10 (-2.5 + 1.2 = -1.3), c3 loses: MAP picks c2 (err=4) vs MBR picks c0 (err=1)!
+            seqs = [[10, 11, 12, 99], [10, 11, 98, 99], [90, 91, 92, 93], [50, 51, 52, 53]]
+            sc = [-1.00, -1.10, -0.90, -2.50]
+            lm = [0.0, 0.0, 0.0, 12.0]
+            er = [1, 2, 4, 0]
+        nbests_a.append([{"tokens": s, "score": v} for s, v in zip(seqs, sc)])
+        scores_a.append(sc)
+        lens_a.append([4, 4, 4, 4])
+        mats_a.append(_edit_mat(seqs))
+        lms_a.append(lm)
+        errs_a.append(er)
+
+    res_a = run_two_stage_nested_oof_from_pool(
+        [
+            {
+                "temperature": 1.8,
+                "blank_bias": -0.35,
+                "nbests": nbests_a,
+                "nbest_scores": scores_a,
+                "nbest_lens": lens_a,
+                "edit_mats": mats_a,
+                "lm_scores": lms_a,
+                "cand_ref_errs": errs_a,
+            }
+        ],
+        refs,
+        lm_weights=(0.0, 0.05, 0.10, 0.15),
+        word_bonuses=(0.0, 0.2),
+        posterior_scales=(0.0, 0.5),
+    )
+    assert res_a["tier_c_pocket_lm_mbr"]["fold0_fit_for_fold1"]["posterior_scale"] == 0.5
+    assert res_a["tier_c_pocket_lm_mbr"]["fold1_fit_for_fold0"]["posterior_scale"] == 0.0
+    assert res_a["tier_c_pocket_lm_mbr"]["oof_errors"] < res_a["tier_b_pocket_lm_map"]["oof_errors"]
+    assert res_a["frozen_pocket_lm_config"]["posterior_scale"] == 0.5
+
+    # Case B: fold0 picks sc=0.5, fold1 picks sc=0.0, and Tier C does NOT beat Tier B on OOF
+    # -> consensus must freeze MAP (0.0) and use Tier B's consensus lm_weight/word_bonus.
+    nbests_b, scores_b, lens_b, mats_b, lms_b, errs_b = [], [], [], [], [], []
+    for i in range(n):
+        seqs = [[10, 11, 12, 13], [10, 11, 12, 99], [90, 91, 92, 93]]
+        sc = [-1.00, -1.10, -0.90]
+        lm = [0.0, 0.0, 0.0]
+        er = [0, 1, 4] if (i % 2 == 0) else [3, 3, 1]
+        nbests_b.append([{"tokens": s, "score": v} for s, v in zip(seqs, sc)])
+        scores_b.append(sc)
+        lens_b.append([4, 4, 4])
+        mats_b.append(_edit_mat(seqs))
+        lms_b.append(lm)
+        errs_b.append(er)
+
+    res_b = run_two_stage_nested_oof_from_pool(
+        [
+            {
+                "temperature": 1.8,
+                "blank_bias": -0.35,
+                "nbests": nbests_b,
+                "nbest_scores": scores_b,
+                "nbest_lens": lens_b,
+                "edit_mats": mats_b,
+                "lm_scores": lms_b,
+                "cand_ref_errs": errs_b,
+            }
+        ],
+        refs,
+        lm_weights=(0.0, 0.05, 0.10, 0.15),
+        word_bonuses=(0.0, 0.2),
+        posterior_scales=(0.0, 0.5),
+    )
+    assert res_b["tier_c_pocket_lm_mbr"]["fold0_fit_for_fold1"]["posterior_scale"] == 0.5
+    assert res_b["tier_c_pocket_lm_mbr"]["fold1_fit_for_fold0"]["posterior_scale"] == 0.0
+    assert res_b["tier_c_pocket_lm_mbr"]["oof_errors"] >= res_b["tier_b_pocket_lm_map"]["oof_errors"]
+    assert res_b["frozen_pocket_lm_config"]["posterior_scale"] == 0.0
+    expected_b_lmw = round(
+        0.5
+        * (
+            res_b["tier_b_pocket_lm_map"]["fold0_fit_for_fold1"]["lm_weight"]
+            + res_b["tier_b_pocket_lm_map"]["fold1_fit_for_fold0"]["lm_weight"]
+        ),
+        4,
+    )
+    assert res_b["frozen_pocket_lm_config"]["lm_weight"] == expected_b_lmw
 
 
 def test_frozen_test_runner_refuses_without_confirmation_or_existing_output_dir(tmp_path: Path):
-    from scripts.evaluation.run_stage_d7_frozen_test import validate_frozen_test_guards
+    from scripts.evaluation.run_stage_d7_frozen_test import (
+        main as frozen_test_main,
+        validate_frozen_test_guards,
+    )
 
     oof_path = tmp_path / "nested_oof_summary.json"
     fake_ckpt = tmp_path / "d7_soup.pt"
@@ -260,7 +377,9 @@ def test_frozen_test_runner_refuses_without_confirmation_or_existing_output_dir(
     fake_lm_manifest = tmp_path / "gloss_lm_onnx_manifest.json"
     fake_ckpt.write_bytes(b"ckpt")
     fake_lm.write_bytes(b"onnx")
-    fake_lm_manifest.write_text(json.dumps({"bos_id": 2005, "eos_id": 2006, "pad_id": 0, "max_len": 128}), encoding="utf-8")
+    fake_lm_manifest.write_text(
+        json.dumps({"bos_id": 2005, "eos_id": 2006, "pad_id": 0, "max_len": 128}), encoding="utf-8"
+    )
     oof_path.write_text(
         json.dumps(
             {
@@ -323,9 +442,23 @@ def test_frozen_test_runner_refuses_without_confirmation_or_existing_output_dir(
             lm_manifest=fake_lm_manifest,
         )
 
-    # 4. CLI main() also fails closed without --confirm-single-blind-test or on existing output_dir
-    from scripts.evaluation.run_stage_d7_frozen_test import main as frozen_test_main
+    # 4. Refuses if --d7-onnx-fp16 is missing BEFORE creating output_dir
+    missing_onnx = tmp_path / "missing_d7_fp16.onnx"
+    with pytest.raises(FileNotFoundError, match="d7-onnx-fp16"):
+        frozen_test_main(
+            [
+                "--confirm-single-blind-test",
+                "--oof-summary", str(oof_path),
+                "--output-dir", str(fresh_out),
+                "--d7-checkpoint", str(fake_ckpt),
+                "--d7-onnx-fp16", str(missing_onnx),
+                "--lm-onnx", str(fake_lm),
+                "--lm-manifest", str(fake_lm_manifest),
+            ]
+        )
+    assert not fresh_out.exists(), "output_dir must NOT be created when guard validation fails"
 
+    # 5. CLI main() also fails closed without --confirm-single-blind-test or on existing output_dir
     with pytest.raises(RuntimeError, match="confirm-single-blind-test"):
         frozen_test_main(
             [
@@ -349,7 +482,7 @@ def test_frozen_test_runner_refuses_without_confirmation_or_existing_output_dir(
             ]
         )
 
-    # 5. Passes when all guardrails are satisfied
+    # 6. Passes when all guardrails are satisfied
     oof_data, resolved_ckpt = validate_frozen_test_guards(
         confirm_single_blind_test=True,
         oof_summary_path=oof_path,
@@ -384,4 +517,3 @@ def test_export_d5_onnx_parameterized_signature_and_soup_cmd(tmp_path: Path):
     assert soup_flags["--top-k"] == "5"
     assert soup_flags["--min-epoch"] == "10"
     assert soup_flags["--bn-mode"] == "ema_bn"
-
