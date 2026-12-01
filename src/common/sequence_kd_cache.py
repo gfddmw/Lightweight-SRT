@@ -24,6 +24,10 @@ REQUIRED_SOURCES = (
     'teacher_gloss_dict', 'builder', 'sequence_cache_code', 'decoder',
     'teacher_cache_code', 'mapping_code',
 )
+REQUIRED_SOURCES_V2 = (
+    'teacher_manifest', 'teacher_quality_gate', 'builder',
+    'sequence_cache_code', 'decoder', 'teacher_cache_code',
+)
 
 
 def _read_json(path):
@@ -146,19 +150,23 @@ def load_sequence_kd_cache(path, index_path, vocab_path, require_complete=True, 
     elif not isinstance(index, dict) or any(not isinstance(row, dict) or row.get('subset') not in
                                           {'train', 'dev', 'test'} for row in index.values()):
         raise ValueError('invalid global index')
-    if value.get('schema_version') != 1 or value.get('subset') != 'train':
-        raise RuntimeError('sequence cache must have schema_version=1 and subset=train')
+    schema_version = value.get('schema_version')
+    if schema_version not in {1, 2} or value.get('subset') != 'train':
+        raise RuntimeError('sequence cache must have schema_version in {1, 2} and subset=train')
     if value.get('status') not in {'complete', 'partial'}:
         raise RuntimeError('sequence cache is not complete or a finished partial smoke cache')
     if require_complete and (value.get('status') != 'complete' or value.get('partial') is not False
                              or value.get('training_eligible') is not True):
         raise RuntimeError('training requires a complete, training-eligible sequence cache')
     identity = value.get('identity', {})
+    if schema_version == 2 and identity.get('teacher_family') != 'omni-ensemble-kd':
+        raise RuntimeError('schema_version=2 sequence cache requires teacher_family=omni-ensemble-kd')
     for key, source in (('index_sha256', index_path), ('vocab_sha256', vocab_path)):
         if identity.get(key) != sha256_file(source):
             raise RuntimeError(f'sequence cache {key} SHA256 does not match the supplied source')
     sources = identity.get('sources', {})
-    if not isinstance(sources, dict) or not set(REQUIRED_SOURCES).issubset(sources):
+    required_source_names = REQUIRED_SOURCES_V2 if schema_version == 2 else REQUIRED_SOURCES
+    if not isinstance(sources, dict) or not set(required_source_names).issubset(sources):
         raise RuntimeError('sequence cache is missing pinned source identities')
     for name, source in sources.items():
         if not isinstance(source, dict) or not isinstance(source.get('path'), str):
@@ -173,7 +181,44 @@ def load_sequence_kd_cache(path, index_path, vocab_path, require_complete=True, 
     blank_id = identity.get('blank_id')
     if type(num_classes) is not int or type(blank_id) is not int or not 0 <= blank_id < num_classes:
         raise ValueError('invalid sequence cache class layout')
-    if require_canonical:
+    if schema_version == 2:
+        if (num_classes, blank_id, identity.get('logits_layout')) != (2005, 2004, 'student-already-mapped'):
+            raise RuntimeError('schema_version=2 omni sequence cache requires student layout 2005/blank2004')
+        pinned_manifest = _read_json(path.parent / sources['teacher_manifest']['path'])
+        pinned_gate = _read_json(path.parent / sources['teacher_quality_gate']['path'])
+        if pinned_manifest.get('teacher', {}).get('family') != 'omni-ensemble-kd':
+            raise RuntimeError('pinned teacher manifest must have teacher.family=omni-ensemble-kd')
+        if pinned_manifest.get('subset') not in {'train_dev', 'all'}:
+            raise RuntimeError('pinned omni teacher manifest must have subset train_dev or all')
+        if (identity.get('teacher_manifest_sha256') != sources['teacher_manifest']['sha256']
+            or identity.get('teacher_quality_gate_sha256') != sources['teacher_quality_gate']['sha256']):
+            raise RuntimeError('sequence cache provenance SHA256 identity conflicts with pinned sources')
+        if pinned_gate.get('manifest_sha256') != sources['teacher_manifest']['sha256']:
+            raise RuntimeError('pinned omni teacher quality gate does not match pinned manifest')
+        gate_checks = pinned_gate.get('checks', {})
+        gate_metrics = pinned_gate.get('metrics', {})
+        if (not isinstance(gate_checks, dict) or gate_checks.get('exact_time_alignment') is not True
+            or not isinstance(gate_metrics, dict) or gate_metrics.get('time_alignment_mismatches') != 0):
+            raise RuntimeError('pinned omni teacher quality gate failed exact temporal alignment')
+        if gate_checks.get('test_split_excluded') is not True:
+            raise RuntimeError('pinned omni teacher quality gate missing test_split_excluded verification')
+        if require_complete:
+            if pinned_manifest.get('status') != 'complete':
+                raise RuntimeError('pinned omni teacher manifest must be complete for training')
+            if (pinned_gate.get('gate_type') != 'full-dev-quality'
+                or pinned_gate.get('passed') is not True
+                or pinned_gate.get('training_eligible') is not True):
+                raise RuntimeError('pinned omni teacher quality gate does not pass full-dev training eligibility')
+        else:
+            if pinned_manifest.get('status') not in {'complete', 'partial'}:
+                raise RuntimeError('pinned omni teacher manifest status is invalid')
+        pinned_index_sha = pinned_manifest.get('dataset', {}).get('global_index', {}).get('sha256')
+        if pinned_index_sha is not None and pinned_index_sha != identity['index_sha256']:
+            raise RuntimeError('pinned omni teacher manifest global_index SHA256 does not match')
+        pinned_vocab_sha = pinned_manifest.get('teacher', {}).get('gloss_vocab', {}).get('sha256')
+        if pinned_vocab_sha is not None and pinned_vocab_sha != identity['vocab_sha256']:
+            raise RuntimeError('pinned omni teacher manifest gloss_vocab SHA256 does not match')
+    elif require_canonical:
         if (num_classes, blank_id, identity.get('logits_layout')) != (2005, 2004, 'student-already-mapped'):
             raise RuntimeError('canonical sequence cache requires student layout2005/blank2004')
         pinned_manifest = _read_json(path.parent / sources['teacher_manifest']['path'])

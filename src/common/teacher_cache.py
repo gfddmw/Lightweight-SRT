@@ -256,16 +256,114 @@ def validate_cache_for_training(
         manifest = json.load(stream)
     with gate_path.open("r", encoding="utf-8") as stream:
         gate = json.load(stream)
-    if manifest.get("status") != "complete" or manifest.get("subset") != "all":
-        raise RuntimeError("KD requires a complete cache extracted with --subset all")
+    teacher_metadata = manifest.get("teacher")
+    is_omni = (
+        isinstance(teacher_metadata, dict)
+        and teacher_metadata.get("family") == "omni-ensemble-kd"
+    )
+    if is_omni:
+        if manifest.get("status") != "complete" or manifest.get("subset") not in {
+            "train_dev",
+            "all",
+        }:
+            raise RuntimeError(
+                "Omni-Teacher KD requires a complete cache with subset train_dev or all"
+            )
+    else:
+        if manifest.get("status") != "complete" or manifest.get("subset") != "all":
+            raise RuntimeError("KD requires a complete cache extracted with --subset all")
     if gate.get("gate_type") != "full-dev-quality" or not gate.get("passed"):
         raise RuntimeError("KD requires a passed full-dev-quality gate")
     if gate.get("manifest_sha256") != manifest_sha256(manifest_path):
         raise RuntimeError("Quality gate does not match the current cache manifest")
-    checkpoint = Path(manifest["checkpoint"]["path"])
-    if sha256_file(checkpoint) != manifest["checkpoint"]["sha256"]:
-        raise RuntimeError("Teacher checkpoint SHA256 does not match cache manifest")
-    teacher_metadata = manifest.get("teacher")
+    if is_omni:
+        if gate.get("training_eligible") is not True:
+            raise RuntimeError("Omni-Teacher KD requires a training-eligible quality gate")
+        checks = gate.get("checks", {})
+        metrics = gate.get("metrics", {})
+        if not (
+            isinstance(checks, dict)
+            and checks.get("exact_time_alignment") is True
+            and isinstance(metrics, dict)
+            and metrics.get("time_alignment_mismatches") == 0
+        ):
+            raise RuntimeError(
+                "Omni-Teacher KD requires exact temporal alignment with the student"
+            )
+        if checks.get("test_split_excluded") is not True:
+            raise RuntimeError(
+                "Omni-Teacher KD requires explicit test_split_excluded quality gate verification"
+            )
+        upstream_sources = teacher_metadata.get("upstream_sources")
+        if isinstance(upstream_sources, dict):
+            upstream_entries = [
+                {"name": name, **entry} if isinstance(entry, dict) else entry
+                for name, entry in upstream_sources.items()
+            ]
+        elif isinstance(upstream_sources, list):
+            upstream_entries = upstream_sources
+        else:
+            upstream_entries = []
+        if not upstream_entries:
+            raise RuntimeError(
+                "Omni-Teacher cache manifest has no upstream_sources provenance"
+            )
+        for source in upstream_entries:
+            if not isinstance(source, dict):
+                raise RuntimeError("Omni-Teacher upstream source entry must be an object")
+            source_path = Path(str(source.get("path", "")))
+            if not source_path.is_file():
+                raise FileNotFoundError(
+                    f"Omni-Teacher upstream source recorded by cache is missing: {source_path}"
+                )
+            if sha256_file(source_path) != source.get("sha256"):
+                raise RuntimeError(
+                    "Omni-Teacher upstream source SHA256 does not match cache manifest: "
+                    f"{source.get('name', source_path)}"
+                )
+        manifest_ids = manifest.get("sample_ids", [])
+        if not isinstance(manifest_ids, list) or len(manifest_ids) != len(set(manifest_ids)):
+            raise RuntimeError("Omni-Teacher manifest sample_ids must be a list of unique IDs")
+        dataset_meta = manifest.get("dataset")
+        if isinstance(dataset_meta, dict) and isinstance(dataset_meta.get("global_index"), dict):
+            index_meta = dataset_meta["global_index"]
+            index_path = Path(str(index_meta.get("path", "")))
+            if not index_path.is_file():
+                raise FileNotFoundError(
+                    f"Omni-Teacher global index recorded by cache is missing: {index_path}"
+                )
+            if sha256_file(index_path) != index_meta.get("sha256"):
+                raise RuntimeError(
+                    "Omni-Teacher global index SHA256 does not match cache manifest"
+                )
+            with index_path.open("r", encoding="utf-8") as stream:
+                omni_index = json.load(stream)
+            leaked_in_manifest = [
+                sid
+                for sid in manifest_ids
+                if isinstance(omni_index.get(sid), dict)
+                and omni_index[sid].get("subset") == "test"
+            ]
+            if leaked_in_manifest:
+                raise RuntimeError(
+                    "Omni-Teacher cache manifest contains forbidden test split sample IDs: "
+                    f"count={len(leaked_in_manifest)}, first={leaked_in_manifest[0]}"
+                )
+            leaked_in_required = [
+                sid
+                for sid in required_sample_ids
+                if isinstance(omni_index.get(sid), dict)
+                and omni_index[sid].get("subset") == "test"
+            ]
+            if leaked_in_required:
+                raise RuntimeError(
+                    "Refusing to validate Omni-Teacher cache for test split sample IDs: "
+                    f"count={len(leaked_in_required)}, first={leaked_in_required[0]}"
+                )
+    else:
+        checkpoint = Path(manifest["checkpoint"]["path"])
+        if sha256_file(checkpoint) != manifest["checkpoint"]["sha256"]:
+            raise RuntimeError("Teacher checkpoint SHA256 does not match cache manifest")
     mska_context: tuple[dict[str, Any], Path] | None = None
     if isinstance(teacher_metadata, dict) and teacher_metadata.get("family") == "slowfastsign":
         preprocessing = manifest.get("preprocessing", {})
