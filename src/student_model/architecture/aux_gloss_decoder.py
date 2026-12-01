@@ -65,6 +65,11 @@ class BiDirectionalGlossAttentionDecoder(nn.Module):
         self.bos_id = self.vocab_size
         self.eos_id = self.vocab_size + 1
         self.total_vocab = self.vocab_size + 2
+        if not (0 <= self.blank_id < self.vocab_size) or self.blank_id == self.pad_id:
+            raise ValueError(
+                f"blank_id ({self.blank_id}) must be in [0, {self.vocab_size}) "
+                f"and distinct from pad_id ({self.pad_id})"
+            )
 
         self.token_emb = nn.Embedding(
             self.total_vocab,
@@ -194,6 +199,19 @@ class BiDirectionalGlossAttentionDecoder(nn.Module):
 
         # Build L2R and R2L decoder inputs & targets
         clamped_lens = g_lens_act.clamp(max=self.max_len - 1)
+        tok_pos = torch.arange(g_ids_act.shape[1], device=device).unsqueeze(0)
+        active_tok_mask = tok_pos < clamped_lens.unsqueeze(1)
+        active_tokens = g_ids_act[active_tok_mask]
+        if (
+            (active_tokens < 0).any()
+            or (active_tokens >= self.vocab_size).any()
+            or (active_tokens == self.blank_id).any()
+            or (active_tokens == self.pad_id).any()
+        ):
+            raise ValueError(
+                f"Active gloss_ids must be in [0, {self.vocab_size}) and exclude "
+                f"pad_id ({self.pad_id}) and blank_id ({self.blank_id})"
+            )
         max_tgt_len = int(clamped_lens.max().item()) + 1
         act_bsz = mem_act.shape[0]
 
@@ -227,7 +245,11 @@ class BiDirectionalGlossAttentionDecoder(nn.Module):
         l2r_emb = self._embed_tokens(l2r_in)
         r2l_emb = self._embed_tokens(r2l_in)
 
-        if not torch.is_autocast_enabled() and mem_act.dtype != l2r_emb.dtype:
+        try:
+            autocast_active = torch.is_autocast_enabled(device.type)
+        except TypeError:
+            autocast_active = torch.is_autocast_enabled()
+        if not autocast_active and mem_act.dtype != l2r_emb.dtype:
             mem_for_dec = mem_act.to(l2r_emb.dtype)
         else:
             mem_for_dec = mem_act

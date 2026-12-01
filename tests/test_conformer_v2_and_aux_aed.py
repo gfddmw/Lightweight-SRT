@@ -341,3 +341,80 @@ def test_bidirectional_aux_decoder_loss_grad_padding_invariance_and_empty_batch(
     zero_loss.backward()
     assert mem_empty.grad is not None and torch.all(mem_empty.grad == 0.0)
     assert dec.last_diagnostics["total_target_tokens"] == 0
+
+
+def test_conformer_v2_rejects_even_kernels_and_handles_single_step():
+    torch.set_num_threads(1)
+    with pytest.raises(ValueError, match="odd"):
+        ConformerV2Block(d_model=64, num_heads=4, short_kernel=4, long_kernel=13)
+    with pytest.raises(ValueError, match="odd"):
+        ConformerV2Block(d_model=64, num_heads=4, short_kernel=5, long_kernel=12)
+
+    head = TransformerV2SequenceContextHead(
+        in_channels=64, hidden=32, num_layers=2, dropout=0.0, max_rel_pos=8
+    ).eval()
+    x1 = torch.randn(2, 1, 64)
+    with torch.no_grad():
+        y1 = head(x1, lengths=torch.tensor([1, 1]))
+    assert y1.shape == (2, 1, 64)
+    assert torch.isfinite(y1).all().item()
+
+
+def test_bidirectional_aux_decoder_validates_tokens_and_edge_lengths():
+    torch.set_num_threads(1)
+    torch.manual_seed(17)
+
+    # __init__ blank_id validation
+    for bad_blank in (-1, 0, 32, 40):
+        with pytest.raises(ValueError, match="blank_id"):
+            BiDirectionalGlossAttentionDecoder(
+                d_model=32, vocab_size=32, nhead=4, num_layers=1, dim_feedforward=64, blank_id=bad_blank
+            )
+
+    dec = BiDirectionalGlossAttentionDecoder(
+        d_model=32,
+        vocab_size=32,
+        nhead=4,
+        num_layers=1,
+        dim_feedforward=64,
+        dropout=0.0,
+        max_len=6,
+        label_smoothing=0.1,
+        r2l_weight=0.3,
+        blank_id=31,
+    ).eval()
+
+    mem = torch.randn(1, 5, 32)
+    mem_lens = torch.tensor([5])
+    # Reject blank_id (31), pad_id (0), negative (-1), and >= vocab_size (32) in active targets
+    for bad_seq in ([3, 31, 5], [3, 0, 5], [3, -1, 5], [3, 32, 5]):
+        with pytest.raises(ValueError, match="gloss_ids"):
+            dec.compute_loss(mem, mem_lens, torch.tensor([bad_seq]), torch.tensor([3]))
+
+    # T == 1 memory length works cleanly with finite loss and gradients
+    mem_t1 = torch.randn(2, 1, 32, requires_grad=True)
+    loss_t1 = dec.compute_loss(
+        mem_t1,
+        torch.tensor([1, 1]),
+        torch.tensor([[4, 7], [9, 0]]),
+        torch.tensor([2, 1]),
+    )
+    loss_t1.backward()
+    assert torch.isfinite(loss_t1).item()
+    assert mem_t1.grad is not None and torch.isfinite(mem_t1.grad).all().item()
+    assert mem_t1.grad.abs().max().item() > 0.0
+
+    # gloss_lengths > max_len - 1 clamps to max_len - 1 (=5) without overflowing pos_emb
+    mem_clamp = torch.randn(1, 10, 32, requires_grad=True)
+    long_gloss = torch.tensor([[2, 3, 4, 5, 6, 7, 8, 9]])
+    loss_clamp = dec.compute_loss(
+        mem_clamp,
+        torch.tensor([10]),
+        long_gloss,
+        torch.tensor([8]),
+    )
+    loss_clamp.backward()
+    assert torch.isfinite(loss_clamp).item()
+    assert mem_clamp.grad is not None and torch.isfinite(mem_clamp.grad).all().item()
+    assert dec.last_diagnostics["total_target_tokens"] == 6  # (max_len - 1) + EOS
+

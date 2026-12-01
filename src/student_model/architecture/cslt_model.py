@@ -404,6 +404,10 @@ class ConformerV2Block(nn.Module):
             raise ValueError(f"d_model ({d_model}) must be divisible by num_heads ({num_heads})")
         if short_kernel <= 0 or long_kernel <= 0:
             raise ValueError("short_kernel and long_kernel must be positive")
+        if short_kernel % 2 != 1 or long_kernel % 2 != 1:
+            raise ValueError(
+                f"short_kernel ({short_kernel}) and long_kernel ({long_kernel}) must be odd"
+            )
         if max_rel_pos < 0:
             raise ValueError("max_rel_pos must be non-negative")
         self.d_model = int(d_model)
@@ -469,7 +473,8 @@ class ConformerV2Block(nn.Module):
         qkv = self.qkv(h).reshape(bsz, steps, 3, self.num_heads, self.head_dim)
         qkv = qkv.permute(2, 0, 3, 1, 4)  # [3, B, H, T, head_dim]
         q, k, v = qkv[0], qkv[1], qkv[2]
-        scores = torch.matmul(q, k.transpose(-2, -1)) * self.scale  # [B, H, T, T]
+        q = q * self.scale
+        scores = torch.matmul(q, k.transpose(-2, -1))  # [B, H, T, T]
         pos = torch.arange(steps, device=x.device)
         rel_idx = (
             (pos.unsqueeze(1) - pos.unsqueeze(0)).clamp(-self.max_rel_pos, self.max_rel_pos)
