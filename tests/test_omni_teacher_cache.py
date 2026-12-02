@@ -9,9 +9,12 @@ from src.common import sequence_kd_cache as seq_cache
 from src.common import teacher_cache
 from scripts.feature_extraction.build_omni_teacher_cache import (
     align_sequence_2d,
+    build_omni_teacher_cache,
     fuse_multi_teacher_features,
     fuse_multi_teacher_frame_logprobs,
     fuse_omni_sample_logprobs,
+    fuse_pure_skeleton_logprobs,
+    normalize_pure_skeleton_features,
     temporal_shift_lse_logprobs,
     temporal_smooth3_lse_logprobs,
 )
@@ -332,3 +335,111 @@ def test_validate_cache_for_training_and_sequence_cache_v2_accept_omni_and_rejec
             require_features=True,
             require_logits=True,
         )
+
+
+def test_fuse_pure_skeleton_logprobs_and_features_zero_blank_bias_and_512d():
+    rng = np.random.default_rng(77)
+    d6_logits = rng.standard_normal((25, 2005)).astype(np.float32)
+    mska_logits = rng.standard_normal((26, 2005)).astype(np.float32)
+    mska_logits[:, :4] = -10000.0
+
+    fused = fuse_pure_skeleton_logprobs(
+        25,
+        d6_logits,
+        mska_logits,
+        w_d6=0.35,
+        w_mska=0.65,
+        t_mska=1.5,
+    )
+    assert fused.shape == (25, 2005)
+    assert fused.dtype == np.float32
+    assert np.isfinite(fused).all()
+    assert np.isfinite(fused.astype(np.float16)).all()
+    probs = torch.from_numpy(fused).float().exp().sum(dim=-1)
+    assert torch.allclose(probs, torch.ones(25), atol=1e-4)
+
+    # Exact ProbMix mathematical check: log(0.35 * p_d6 + 0.65 * p_mska(T=1.5)), zero blank bias
+    d6_lp = torch.log_softmax(torch.from_numpy(d6_logits), dim=-1)
+    mska_aligned = torch.from_numpy(align_sequence_2d(mska_logits, 25))
+    mska_lp = torch.log_softmax(mska_aligned / 1.5, dim=-1)
+    expected = torch.log_softmax(
+        torch.logaddexp(d6_lp + float(np.log(0.35)), mska_lp + float(np.log(0.65))),
+        dim=-1,
+    ).numpy()
+    assert np.allclose(fused, expected, atol=1e-5)
+
+    # Verify ProbMix preserves offset (+-1 frame) non-blank CTC spikes from BOTH teachers
+    d6_spike = np.full((10, 2005), -15.0, dtype=np.float32)
+    mska_spike = np.full((10, 2005), -15.0, dtype=np.float32)
+    d6_spike[:, 2004] = 5.0
+    mska_spike[:, 2004] = 5.0
+    # D6 fires gloss 10 at t=4; MSKA fires gloss 10 at t=5
+    d6_spike[4, 2004] = -5.0
+    d6_spike[4, 10] = 5.0
+    mska_spike[5, 2004] = -5.0
+    mska_spike[5, 10] = 5.0
+
+    probmix_lp = fuse_pure_skeleton_logprobs(10, d6_spike, mska_spike, w_d6=0.35, w_mska=0.65, t_mska=1.0)
+    probmix_p = np.exp(probmix_lp)
+    assert np.allclose(probmix_p.sum(axis=-1), 1.0, atol=1e-4)
+    assert probmix_p[4, 10] == pytest.approx(0.35, abs=0.02)
+    assert probmix_p[5, 10] == pytest.approx(0.65, abs=0.02)
+    # Contrast with geometric mean which collapses both spikes toward blank
+    geom_p = np.exp(
+        fuse_multi_teacher_frame_logprobs(
+            10, [(d6_spike, 1.0, 0.35), (mska_spike, 1.0, 0.65)]
+        )
+    )
+    assert probmix_p[4, 10] > geom_p[4, 10] * 10.0
+    assert probmix_p[5, 10] > geom_p[5, 10] * 1.5
+
+    # Pure-skeleton 512d MSKA features (L2-normalized FP16, zero RGB)
+    mska_feat = (rng.standard_normal((26, 512)) * 3.5).astype(np.float32)
+    norm_feat = normalize_pure_skeleton_features(25, mska_feat)
+    assert norm_feat.shape == (25, 512)
+    assert norm_feat.dtype == np.float16
+    assert np.isfinite(norm_feat).all()
+    norms = torch.from_numpy(norm_feat.astype(np.float32)).norm(dim=-1)
+    assert torch.allclose(norms, torch.ones(25), atol=1e-2)
+
+    with pytest.raises(ValueError, match="512-dim"):
+        normalize_pure_skeleton_features(25, rng.standard_normal((25, 1024)).astype(np.float32))
+
+
+def test_pure_skeleton_mode_contract_and_invalid_mode_rejection(tmp_path: Path):
+    with pytest.raises(ValueError, match="Unsupported mode"):
+        build_omni_teacher_cache(
+            output_cache_root=tmp_path / "bad_cache",
+            output_seq_dir=tmp_path / "bad_seq",
+            mode="rgb_only",
+        )
+
+    # Build a tiny pure-skeleton 512d cache (7 upstream sources = MSKA + 6 D6, zero SlowFastSign)
+    ctx = _build_tiny_omni_caches(tmp_path)
+    for sid in ("train1", "train2", "dev1"):
+        np.save(ctx["cache_root"] / "features" / f"{sid}.npy", np.zeros((6, 512), dtype=np.float16))
+    manifest = json.loads(ctx["manifest_path"].read_text(encoding="utf-8"))
+    manifest["output_branch"] = "pure-skeleton-d6-mska-fused"
+    manifest["output"]["feature_dim"] = 512
+    manifest["teacher"]["mode"] = "pure_skeleton"
+    manifest["teacher"]["upstream_sources"] = [
+        src for src in manifest["teacher"]["upstream_sources"] if "slowfastsign" not in src["name"]
+    ]
+    assert len(manifest["teacher"]["upstream_sources"]) == 7
+    _write_json(ctx["manifest_path"], manifest)
+
+    gate = json.loads(ctx["gate_path"].read_text(encoding="utf-8"))
+    gate["manifest_sha256"] = teacher_cache.manifest_sha256(ctx["manifest_path"])
+    gate["teacher_mode"] = "pure_skeleton"
+    gate["metrics"]["beam_wer"] = 27.8
+    _write_json(ctx["gate_path"], gate)
+
+    validated = teacher_cache.validate_cache_for_training(
+        ctx["cache_root"],
+        ["train1", "train2"],
+        require_features=True,
+        require_logits=True,
+    )
+    assert validated["manifest"]["output_branch"] == "pure-skeleton-d6-mska-fused"
+    assert validated["manifest"]["output"]["feature_dim"] == 512
+    assert len(validated["manifest"]["teacher"]["upstream_sources"]) == 7

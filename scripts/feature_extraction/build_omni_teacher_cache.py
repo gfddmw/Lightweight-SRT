@@ -74,6 +74,14 @@ D6_MSKA_SMOOTH3_SIDE = 0.15
 FUSION_BLANK_BIAS = -1.9
 MAX_DEV_BEAM_WER = 26.0
 
+# Stage D7-v2 Pure-Skeleton Born-Again mode (ProbMix 0.35*D6 + 0.65*MSKA(T=1.5), zero RGB, zero blank bias)
+PURE_SKELETON_FEATURE_DIM = 512
+PURE_SKELETON_W_D6 = 0.35
+PURE_SKELETON_W_MSKA = 0.65
+PURE_SKELETON_T_MSKA = 1.5
+PURE_SKELETON_MAX_DEV_BEAM_WER = 29.0
+SUPPORTED_MODES = ("omni", "pure_skeleton")
+
 DEFAULT_GLOBAL_INDEX = PROJECT_ROOT / "data/csl_daily/vocabularies/global_index.json"
 DEFAULT_VOCAB_PATH = PROJECT_ROOT / "data/csl_daily/vocabularies/gloss_vocab.json"
 DEFAULT_SKELETONS77_DIR = PROJECT_ROOT / "processed/csl_daily/skeletons77"
@@ -301,6 +309,66 @@ def fuse_multi_teacher_features(
     return fused
 
 
+def fuse_pure_skeleton_logprobs(
+    target_len: int,
+    d6_logprobs: np.ndarray,
+    mska_logits: np.ndarray,
+    w_d6: float = PURE_SKELETON_W_D6,
+    w_mska: float = PURE_SKELETON_W_MSKA,
+    t_mska: float = PURE_SKELETON_T_MSKA,
+) -> np.ndarray:
+    """Fuse pure-skeleton D6 MediaPipe ensemble and MSKA Fused via exact probability-space mixture.
+
+    Computes ``log(nw_d6 * p_d6 + nw_mska * p_mska(T=t_mska))`` in log space via ``torch.logaddexp``
+    with zero blank bias and zero temporal blurring so offset CTC spikes from both skeleton teachers
+    are preserved cleanly.
+    """
+    wd = float(w_d6)
+    wm = float(w_mska)
+    tm = float(t_mska)
+    if not math.isfinite(wd) or wd <= 0.0:
+        raise ValueError(f"w_d6 must be finite and positive, got {w_d6!r}")
+    if not math.isfinite(wm) or wm <= 0.0:
+        raise ValueError(f"w_mska must be finite and positive, got {w_mska!r}")
+    if not math.isfinite(tm) or tm <= 0.0:
+        raise ValueError(f"t_mska must be finite and positive, got {t_mska!r}")
+    total_w = wd + wm
+    nw_d6 = wd / total_w
+    nw_mska = wm / total_w
+
+    d6_aligned = align_sequence_2d(d6_logprobs, target_len)
+    mska_aligned = align_sequence_2d(mska_logits, target_len)
+    if d6_aligned.shape != mska_aligned.shape:
+        raise ValueError(
+            f"Pure-skeleton teacher shape mismatch: d6={d6_aligned.shape} vs mska={mska_aligned.shape}"
+        )
+
+    d6_lp = F.log_softmax(torch.from_numpy(d6_aligned), dim=-1)
+    mska_lp = F.log_softmax(torch.from_numpy(mska_aligned) / tm, dim=-1)
+    mixed = torch.logaddexp(d6_lp + math.log(nw_d6), mska_lp + math.log(nw_mska))
+    fused = F.log_softmax(mixed, dim=-1).numpy().astype(np.float32, copy=False)
+    if not np.isfinite(fused).all():
+        raise ValueError("Pure-skeleton fused log-probabilities contain non-finite values")
+    return fused
+
+
+def normalize_pure_skeleton_features(
+    target_len: int,
+    mska_feat: np.ndarray,
+) -> np.ndarray:
+    """Align MSKA [T, 512] skeleton features to ``target_len`` and L2-normalize to FP16 [T, 512]."""
+    m_aligned = align_sequence_2d(mska_feat, target_len)
+    if m_aligned.shape[1] != PURE_SKELETON_FEATURE_DIM:
+        raise ValueError(
+            f"Expected {PURE_SKELETON_FEATURE_DIM}-dim MSKA features, got shape {m_aligned.shape}"
+        )
+    m_t = torch.from_numpy(m_aligned)
+    m_norm = (m_t / m_t.norm(dim=-1, keepdim=True).clamp(min=1e-6)).numpy().astype(np.float16)
+    if not np.isfinite(m_norm).all():
+        raise ValueError("Normalized pure-skeleton features contain non-finite values")
+    return m_norm
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -494,11 +562,12 @@ def build_omni_teacher_cache(
     *,
     output_cache_root: os.PathLike[str] | str,
     output_seq_dir: os.PathLike[str] | str,
+    mode: str = "omni",
     global_index_path: os.PathLike[str] | str = DEFAULT_GLOBAL_INDEX,
     vocab_path: os.PathLike[str] | str = DEFAULT_VOCAB_PATH,
     skeletons77_dir: os.PathLike[str] | str = DEFAULT_SKELETONS77_DIR,
     mska_cache_root: os.PathLike[str] | str = DEFAULT_MSKA_CACHE,
-    sfs_cache_root: os.PathLike[str] | str = DEFAULT_SFS_CACHE,
+    sfs_cache_root: os.PathLike[str] | str | None = DEFAULT_SFS_CACHE,
     chunk_size: int = 512,
     batch_size: int = 8,
     smoke: bool = False,
@@ -506,16 +575,28 @@ def build_omni_teacher_cache(
     resume: bool = False,
     argv: Sequence[str] | None = None,
 ) -> dict[str, Any]:
+    if mode not in SUPPORTED_MODES:
+        raise ValueError(f"Unsupported mode {mode!r}; expected one of {SUPPORTED_MODES}")
+    is_pure_skeleton = mode == "pure_skeleton"
+    feature_dim = PURE_SKELETON_FEATURE_DIM if is_pure_skeleton else FEATURE_DIM
+    max_dev_beam_wer = PURE_SKELETON_MAX_DEV_BEAM_WER if is_pure_skeleton else MAX_DEV_BEAM_WER
+    cuda_mem_fraction = 0.70 if is_pure_skeleton else 0.75
+    tag_label = "Born-Again Pure-Skeleton" if is_pure_skeleton else "Omni-Teacher"
+
     t_start = time.perf_counter()
 
     # Enforce laptop low-RAM / VRAM discipline
     torch.set_num_threads(1)
     if torch.cuda.is_available():
-        torch.cuda.set_per_process_memory_fraction(0.75)
+        torch.cuda.set_per_process_memory_fraction(cuda_mem_fraction)
         device = torch.device("cuda")
     else:
         device = torch.device("cpu")
-    print(f"[Omni-Teacher] Device={device} | chunk_size={chunk_size} | batch_size={batch_size} | smoke={smoke} | resume={resume}", flush=True)
+    print(
+        f"[{tag_label}] mode={mode} | Device={device} | chunk_size={chunk_size} | "
+        f"batch_size={batch_size} | smoke={smoke} | resume={resume}",
+        flush=True,
+    )
 
     cache_root = Path(output_cache_root).resolve()
     seq_dir = Path(output_seq_dir).resolve()
@@ -523,7 +604,7 @@ def build_omni_teacher_cache(
     vocab_path = Path(vocab_path).resolve()
     sk77_dir = Path(skeletons77_dir).resolve()
     mska_root = Path(mska_cache_root).resolve()
-    sfs_root = Path(sfs_cache_root).resolve()
+    sfs_root = Path(sfs_cache_root).resolve() if (not is_pure_skeleton and sfs_cache_root is not None) else None
 
     if not resume:
         if cache_root.exists():
@@ -555,15 +636,20 @@ def build_omni_teacher_cache(
     assert set(dev_ids).isdisjoint(test_ids_set)
     assert set(train_ids).isdisjoint(test_ids_set)
 
-    # Verify upstream MSKA & SlowFastSign cache manifests exist and capture SHA-256
+    # Verify upstream cache manifests exist and capture SHA-256
     mska_manifest_path = mska_root / "manifest.json"
-    sfs_manifest_path = sfs_root / "manifest.json"
     if not mska_manifest_path.is_file():
         raise FileNotFoundError(f"MSKA manifest missing: {mska_manifest_path}")
-    if not sfs_manifest_path.is_file():
-        raise FileNotFoundError(f"SlowFastSign manifest missing: {sfs_manifest_path}")
     mska_manifest_sha = sha256_file(mska_manifest_path)
-    sfs_manifest_sha = sha256_file(sfs_manifest_path)
+
+    sfs_manifest_path: Path | None = None
+    sfs_manifest_sha: str | None = None
+    if not is_pure_skeleton:
+        assert sfs_root is not None
+        sfs_manifest_path = sfs_root / "manifest.json"
+        if not sfs_manifest_path.is_file():
+            raise FileNotFoundError(f"SlowFastSign manifest missing: {sfs_manifest_path}")
+        sfs_manifest_sha = sha256_file(sfs_manifest_path)
 
     # Prepare output directories
     logits_dir = cache_root / "logits"
@@ -594,7 +680,8 @@ def build_omni_teacher_cache(
     if resume and dev_metrics_path.is_file():
         cached_dev = json.loads(dev_metrics_path.read_text(encoding="utf-8"))
         if (
-            cached_dev.get("dev_sample_count") == len(dev_ids)
+            cached_dev.get("mode", "omni") == mode
+            and cached_dev.get("dev_sample_count") == len(dev_ids)
             and cached_dev.get("time_alignment_mismatches") == 0
             and all((logits_dir / f"{sid}.npy").is_file() and (features_dir / f"{sid}.npy").is_file() for sid in dev_ids)
         ):
@@ -624,22 +711,32 @@ def build_omni_teacher_cache(
                 t_student = target_lens[sid]
                 mska_logits = np.load(mska_root / "logits" / f"{sid}.npy", allow_pickle=False)
                 mska_feat = np.load(mska_root / "features" / f"{sid}.npy", allow_pickle=False)
-                sfs_logits = np.load(sfs_root / "logits" / f"{sid}.npy", allow_pickle=False)
-                sfs_feat = np.load(sfs_root / "features" / f"{sid}.npy", allow_pickle=False)
 
                 if int(mska_logits.shape[0]) != t_student or int(mska_feat.shape[0]) != t_student:
                     dev_mismatches += 1
 
-                omni_lp = fuse_omni_sample_logprobs(
-                    target_len=t_student,
-                    d6_logprobs=d6_chunk.pop(sid),
-                    mska_logits=mska_logits,
-                    sfs_logits=sfs_logits,
-                )
+                if is_pure_skeleton:
+                    omni_lp = fuse_pure_skeleton_logprobs(
+                        target_len=t_student,
+                        d6_logprobs=d6_chunk.pop(sid),
+                        mska_logits=mska_logits,
+                    )
+                    omni_feat_fp16 = normalize_pure_skeleton_features(t_student, mska_feat)
+                else:
+                    assert sfs_root is not None
+                    sfs_logits = np.load(sfs_root / "logits" / f"{sid}.npy", allow_pickle=False)
+                    sfs_feat = np.load(sfs_root / "features" / f"{sid}.npy", allow_pickle=False)
+                    omni_lp = fuse_omni_sample_logprobs(
+                        target_len=t_student,
+                        d6_logprobs=d6_chunk.pop(sid),
+                        mska_logits=mska_logits,
+                        sfs_logits=sfs_logits,
+                    )
+                    omni_feat_fp16 = fuse_multi_teacher_features(t_student, mska_feat, sfs_feat)
+
                 omni_logits_fp16 = np.clip(omni_lp, -60000.0, 0.0).astype(np.float16)
                 if not np.isfinite(omni_logits_fp16).all():
                     raise RuntimeError(f"Non-finite FP16 logits for Dev sample {sid}")
-                omni_feat_fp16 = fuse_multi_teacher_features(t_student, mska_feat, sfs_feat)
 
                 atomic_save_npy(logits_dir / f"{sid}.npy", omni_logits_fp16)
                 atomic_save_npy(features_dir / f"{sid}.npy", omni_feat_fp16)
@@ -668,6 +765,7 @@ def build_omni_teacher_cache(
         dev_greedy_wer = 100.0 * dev_greedy_errors / dev_ref_tokens
         dev_beam_wer = 100.0 * dev_beam_errors / dev_ref_tokens
         dev_metrics = {
+            "mode": mode,
             "dev_sample_count": len(dev_ids),
             "reference_token_count": dev_ref_tokens,
             "greedy_errors": dev_greedy_errors,
@@ -681,10 +779,15 @@ def build_omni_teacher_cache(
             "elapsed_sec": time.perf_counter() - t_dev,
         }
         atomic_write_json(dev_metrics_path, dev_metrics)
+        baseline_note = (
+            "(vs D6 33.73%, MSKA 28.07%; pure-skeleton blank_bias=0.0)"
+            if is_pure_skeleton
+            else "(vs MSKA 28.07%, SlowFastSign 25.77%)"
+        )
         print(
-            f"[Step A Quality Gate] Dev-{len(dev_ids)} | "
+            f"[Step A Quality Gate] mode={mode} | Dev-{len(dev_ids)} | "
             f"Greedy WER={dev_greedy_wer:.4f}% | Beam WER={dev_beam_wer:.4f}% "
-            f"(vs MSKA 28.07%, SlowFastSign 25.77%) | mismatches={dev_mismatches}",
+            f"{baseline_note} | mismatches={dev_mismatches}",
             flush=True,
         )
 
@@ -692,9 +795,9 @@ def build_omni_teacher_cache(
         raise RuntimeError(
             f"Step A failed exact temporal alignment: {dev_metrics['time_alignment_mismatches']} mismatches"
         )
-    if not smoke and dev_metrics["beam_wer"] >= MAX_DEV_BEAM_WER:
+    if not smoke and dev_metrics["beam_wer"] >= max_dev_beam_wer:
         raise RuntimeError(
-            f"Step A Dev quality gate FAILED: beam_wer={dev_metrics['beam_wer']:.4f}% >= {MAX_DEV_BEAM_WER:.2f}%"
+            f"Step A Dev quality gate FAILED: beam_wer={dev_metrics['beam_wer']:.4f}% >= {max_dev_beam_wer:.2f}%"
         )
 
     # =========================================================================
@@ -743,22 +846,32 @@ def build_omni_teacher_cache(
                 t_student = target_lens[sid]
                 mska_logits = np.load(mska_root / "logits" / f"{sid}.npy", allow_pickle=False)
                 mska_feat = np.load(mska_root / "features" / f"{sid}.npy", allow_pickle=False)
-                sfs_logits = np.load(sfs_root / "logits" / f"{sid}.npy", allow_pickle=False)
-                sfs_feat = np.load(sfs_root / "features" / f"{sid}.npy", allow_pickle=False)
 
                 if int(mska_logits.shape[0]) != t_student or int(mska_feat.shape[0]) != t_student:
                     train_mismatches += 1
 
-                omni_lp = fuse_omni_sample_logprobs(
-                    target_len=t_student,
-                    d6_logprobs=d6_chunk.pop(sid),
-                    mska_logits=mska_logits,
-                    sfs_logits=sfs_logits,
-                )
+                if is_pure_skeleton:
+                    omni_lp = fuse_pure_skeleton_logprobs(
+                        target_len=t_student,
+                        d6_logprobs=d6_chunk.pop(sid),
+                        mska_logits=mska_logits,
+                    )
+                    omni_feat_fp16 = normalize_pure_skeleton_features(t_student, mska_feat)
+                else:
+                    assert sfs_root is not None
+                    sfs_logits = np.load(sfs_root / "logits" / f"{sid}.npy", allow_pickle=False)
+                    sfs_feat = np.load(sfs_root / "features" / f"{sid}.npy", allow_pickle=False)
+                    omni_lp = fuse_omni_sample_logprobs(
+                        target_len=t_student,
+                        d6_logprobs=d6_chunk.pop(sid),
+                        mska_logits=mska_logits,
+                        sfs_logits=sfs_logits,
+                    )
+                    omni_feat_fp16 = fuse_multi_teacher_features(t_student, mska_feat, sfs_feat)
+
                 omni_logits_fp16 = np.clip(omni_lp, -60000.0, 0.0).astype(np.float16)
                 if not np.isfinite(omni_logits_fp16).all():
                     raise RuntimeError(f"Non-finite FP16 logits for Train sample {sid}")
-                omni_feat_fp16 = fuse_multi_teacher_features(t_student, mska_feat, sfs_feat)
 
                 atomic_save_npy(logits_dir / f"{sid}.npy", omni_logits_fp16)
                 atomic_save_npy(features_dir / f"{sid}.npy", omni_feat_fp16)
@@ -837,14 +950,19 @@ def build_omni_teacher_cache(
             "path": str(mska_manifest_path),
             "sha256": mska_manifest_sha,
         },
-        {
-            "name": "slowfastsign_manifest",
-            "kind": "teacher_cache_manifest",
-            "path": str(sfs_manifest_path),
-            "sha256": sfs_manifest_sha,
-        },
-        *d6_provenance,
     ]
+    if not is_pure_skeleton:
+        assert sfs_manifest_path is not None and sfs_manifest_sha is not None
+        upstream_sources.append(
+            {
+                "name": "slowfastsign_manifest",
+                "kind": "teacher_cache_manifest",
+                "path": str(sfs_manifest_path),
+                "sha256": sfs_manifest_sha,
+            }
+        )
+    upstream_sources.extend(d6_provenance)
+
     index_sha = sha256_file(index_path)
     vocab_sha = sha256_file(vocab_path)
     try:
@@ -853,43 +971,68 @@ def build_omni_teacher_cache(
         code_prov = {"commit": "unknown", "branch": "unknown", "dirty": True}
 
     cache_status = "partial" if smoke else "complete"
+    if is_pure_skeleton:
+        output_branch = "pure-skeleton-d6-mska-fused"
+        fusion_weights_meta = {
+            "d6_ensemble": PURE_SKELETON_W_D6,
+            "mska_fused": PURE_SKELETON_W_MSKA,
+        }
+        temperatures_meta = {
+            "mska_fused": PURE_SKELETON_T_MSKA,
+            "d6_members": {s["name"]: s["temperature"] for s in D6_MEMBER_SPECS},
+        }
+        temporal_params_meta = {
+            "sfs_lse_shift": 0.0,
+            "d6_mska_lse_smooth3_side": 0.0,
+            "fusion_blank_bias": 0.0,
+        }
+        features_format_meta = "l2norm(mska_512)-fp16"
+    else:
+        output_branch = "omni-d6-mska-sfs-logprob-and-l2feat1536"
+        fusion_weights_meta = {
+            "d6_ensemble": W_D6,
+            "mska_fused": W_MSKA,
+            "slowfastsign_rgb": W_SFS,
+        }
+        temperatures_meta = {
+            "mska_fused": T_MSKA,
+            "slowfastsign_rgb": T_SFS,
+            "d6_members": {s["name"]: s["temperature"] for s in D6_MEMBER_SPECS},
+        }
+        temporal_params_meta = {
+            "sfs_lse_shift": SFS_LSE_SHIFT,
+            "d6_mska_lse_smooth3_side": D6_MSKA_SMOOTH3_SIDE,
+            "fusion_blank_bias": FUSION_BLANK_BIAS,
+        }
+        features_format_meta = "concat(l2norm(mska_512),l2norm(sfs_1024))-fp16"
+
     manifest = {
         "schema_version": 2,
         "status": cache_status,
         "created_at_utc": _utc_now(),
         "subset": "train_dev",
-        "output_branch": "omni-d6-mska-sfs-logprob-and-l2feat1536",
+        "output_branch": output_branch,
         "code": code_prov,
         "teacher": {
             "family": "omni-ensemble-kd",
-            "fusion_weights": {
-                "d6_ensemble": W_D6,
-                "mska_fused": W_MSKA,
-                "slowfastsign_rgb": W_SFS,
-            },
-            "temperatures": {
-                "mska_fused": T_MSKA,
-                "slowfastsign_rgb": T_SFS,
-                "d6_members": {s["name"]: s["temperature"] for s in D6_MEMBER_SPECS},
-            },
+            "mode": mode,
+            "fusion_method": "prob_mixture_logaddexp" if is_pure_skeleton else "logprob_geometric_mean",
+            "fusion_weights": fusion_weights_meta,
+            "temperatures": temperatures_meta,
             "d6_member_weights": {s["name"]: s["inner_weight"] for s in D6_MEMBER_SPECS},
-            "temporal_alignment_params": {
-                "sfs_lse_shift": SFS_LSE_SHIFT,
-                "d6_mska_lse_smooth3_side": D6_MSKA_SMOOTH3_SIDE,
-                "fusion_blank_bias": FUSION_BLANK_BIAS,
-            },
+            "temporal_alignment_params": temporal_params_meta,
             "gloss_vocab": {"path": str(vocab_path), "sha256": vocab_sha},
             "upstream_sources": upstream_sources,
         },
         "preprocessing": {
             "temporal_alignment": "exact-ceil(T/4)",
             "logits_format": "normalized-log-softmax-fp16",
-            "features_format": "concat(l2norm(mska_512),l2norm(sfs_1024))-fp16",
+            "features_format": features_format_meta,
         },
         "output": {
             "num_classes": NUM_CLASSES,
             "blank_id": BLANK_ID,
-            "feature_dim": FEATURE_DIM,
+            "feature_dim": feature_dim,
             "logits_dtype": "float16",
             "features_dtype": "float16",
             "logits_layout": "student-already-mapped",
@@ -909,7 +1052,7 @@ def build_omni_teacher_cache(
     atomic_write_json(manifest_path, manifest)
     cache_manifest_sha = manifest_sha256(manifest_path)
 
-    beam_gate_passed = (not smoke) and (dev_metrics["beam_wer"] < MAX_DEV_BEAM_WER)
+    beam_gate_passed = (not smoke) and (dev_metrics["beam_wer"] < max_dev_beam_wer)
     quality_gate = {
         "gate_type": "full-dev-quality" if not smoke else "smoke-dev-quality",
         "created_at_utc": _utc_now(),
@@ -918,11 +1061,12 @@ def build_omni_teacher_cache(
         "training_eligible": bool((not smoke) and beam_gate_passed and total_mismatches == 0),
         "cache_subset": "train_dev",
         "teacher_family": "omni-ensemble-kd",
+        "teacher_mode": mode,
         "thresholds": {
-            "max_dev_beam_wer": MAX_DEV_BEAM_WER,
+            "max_dev_beam_wer": max_dev_beam_wer,
         },
         "checks": {
-            "beam_wer": bool(dev_metrics["beam_wer"] < MAX_DEV_BEAM_WER),
+            "beam_wer": bool(dev_metrics["beam_wer"] < max_dev_beam_wer),
             "exact_time_alignment": total_mismatches == 0,
             "test_split_excluded": True,
             "complete_train_dev_cache": not smoke,
@@ -975,6 +1119,7 @@ def build_omni_teacher_cache(
         "training_eligible": not smoke,
         "identity": {
             "teacher_family": "omni-ensemble-kd",
+            "teacher_mode": mode,
             "index_sha256": index_sha,
             "vocab_sha256": vocab_sha,
             "teacher_manifest_sha256": cache_manifest_sha,
@@ -1021,17 +1166,20 @@ def build_omni_teacher_cache(
             lg = np.load(logits_dir / f"{sid}.npy", allow_pickle=False)
             ft = np.load(features_dir / f"{sid}.npy", allow_pickle=False)
             assert lg.dtype == np.float16 and lg.ndim == 2 and lg.shape[1] == NUM_CLASSES
-            assert ft.dtype == np.float16 and ft.ndim == 2 and ft.shape[1] == FEATURE_DIM
+            assert ft.dtype == np.float16 and ft.ndim == 2 and ft.shape[1] == feature_dim
             assert lg.shape[0] == ft.shape[0]
             assert np.isfinite(lg).all() and np.isfinite(ft).all()
         print(
             f"[Step C Smoke PASS] Verified {len(train_ids)} Train + {len(dev_ids)} Dev smoke "
-            f"tensors and partial v2 sequence cache!",
+            f"tensors (feat_dim={feature_dim}) and partial v2 sequence cache!",
             flush=True,
         )
 
     total_elapsed = time.perf_counter() - t_start
     summary = {
+        "mode": mode,
+        "output_branch": output_branch,
+        "feature_dim": feature_dim,
         "cache_root": str(cache_root),
         "seq_cache_path": str(seq_cache_path),
         "smoke": smoke,
@@ -1043,7 +1191,7 @@ def build_omni_teacher_cache(
         "time_alignment_mismatches": total_mismatches,
         "elapsed_sec": total_elapsed,
     }
-    print(f"[Omni-Teacher Done] {json.dumps(summary, ensure_ascii=False)}", flush=True)
+    print(f"[{tag_label} Done] {json.dumps(summary, ensure_ascii=False)}", flush=True)
     return summary
 
 
@@ -1069,9 +1217,15 @@ def _make_dataset_index(
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--mode",
+        choices=SUPPORTED_MODES,
+        default="omni",
+        help="Teacher fusion mode: 'omni' (D6+MSKA+SlowFastSign 1536d) or 'pure_skeleton' (D6+MSKA 512d, zero blank bias)",
+    )
+    parser.add_argument(
         "--output-cache-root",
         required=True,
-        help="Output directory for Omni-Teacher frame logits & features cache",
+        help="Output directory for teacher frame logits & features cache",
     )
     parser.add_argument(
         "--output-seq-dir",
@@ -1093,6 +1247,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     build_omni_teacher_cache(
         output_cache_root=args.output_cache_root,
         output_seq_dir=args.output_seq_dir,
+        mode=args.mode,
         global_index_path=args.global_index,
         vocab_path=args.vocab_path,
         skeletons77_dir=args.skeletons77_dir,

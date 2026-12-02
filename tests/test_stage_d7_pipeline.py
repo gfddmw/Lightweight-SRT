@@ -517,3 +517,160 @@ def test_export_d5_onnx_parameterized_signature_and_soup_cmd(tmp_path: Path):
     assert soup_flags["--top-k"] == "5"
     assert soup_flags["--min-epoch"] == "10"
     assert soup_flags["--bn-mode"] == "ema_bn"
+
+
+def test_build_stage_d7v2_cmd_cli_contract_and_no_forbidden_flags(tmp_path: Path):
+    from scripts.train.run_stage_d7v2_born_again import (
+        D7V2_OOF_BLANK_BIASES,
+        build_stage_d7v2_cmd,
+        build_stage_d7v2_soup_cmd,
+        run_stage_d7v2_nested_oof_eval,
+    )
+    from scripts.train import run_stage_d7_queue as d7_queue
+    from src.student_model import train_cslt
+
+    work_dir = tmp_path / "d7v2_work"
+    cmd = build_stage_d7v2_cmd(work_dir)
+    flags = _parse_flag_map(cmd)
+
+    # Exact D5 architecture (transformer 3L + geom_asym, 47.19 MiB FP16 ONNX)
+    assert flags["--skeleton_layout"] == "holistic77"
+    assert str(flags["--skeleton_dir"]).replace("\\", "/").endswith("processed/csl_daily/skeletons77")
+    assert flags["--encoder_arch"] == "stgcn"
+    assert flags["--holistic_parts"] == "hands"
+    assert flags["--holistic_context_head"] == "geom_asym"
+    assert flags["--holistic_context_dropout"] == "0.20"
+    assert flags["--sequence_head"] == "transformer"
+    assert flags["--seq_hidden"] == "256"
+    assert flags["--seq_layers"] == "3"
+    assert flags["--seq_dropout"] == "0.25"
+    assert flags["--encoder_dropout"] == "0.12"
+
+    # Low-LR cosine refinement & laptop hardware discipline
+    assert flags["--optimizer"] == "adamw"
+    assert flags["--lr"] == "1.0e-4"
+    assert flags["--encoder_lr_scale"] == "0.25"
+    assert flags["--anchor_lr_scale"] == "0.5"
+    assert flags["--adapter_lr_scale"] == "0.5"
+    assert flags["--sequence_head_lr_scale"] == "1.0"
+    assert flags["--weight_decay"] == "2.0e-2"
+    assert flags["--lr_scheduler"] == "cosine"
+    assert flags["--warmup_epochs"] == "1"
+    assert flags["--min_lr"] == "2e-6"
+    assert flags["--epochs"] == "10"
+    assert flags["--early_stopping_patience"] == "4"
+    assert flags["--early_stopping_start_epoch"] == "4"
+    assert flags["--ema_decay"] == "0.999"
+    assert flags["--ema_bn_decay"] == "0.995"
+    assert flags["--no_ema_warmup"] is True
+    assert flags["--batch_size"] == "2"
+    assert flags["--accumulation_steps"] == "16"
+    assert flags["--num_workers"] == "0"
+    assert flags["--cache_limit"] == "0"
+    assert flags["--torch_threads"] == "1"
+    assert flags["--cuda_memory_fraction"] == "0.70"
+    assert flags["--fp16"] is True
+    assert flags["--amp_init_scale"] == "1024.0"
+    assert flags["--require_cuda"] is True
+
+    # Clean pure-skeleton Born-Again KD & losses (NO RGB 1024d, NO concat KD-drop, NO aux_aed)
+    assert flags["--ctc_normalization"] == "token"
+    assert flags["--conv_ctc_weight"] == "0.5"
+    assert flags["--va_weight"] == "0.08"
+    assert flags["--va_final_weight"] == "0.02"
+    assert flags["--va_temperature"] == "8.0"
+    assert flags["--local_gloss_weight"] == "0.05"
+    assert flags["--local_gloss_min_confidence"] == "0.3"
+    assert flags["--local_gloss_freq_power"] == "0.25"
+    assert flags["--concat_augment_probability"] == "0.0"
+    assert flags["--kd_type"] == "ctc_sequence"
+    assert str(flags["--sequence_kd_cache"]).replace("\\", "/").endswith(
+        "processed/csl_daily/born_again_d6_mska_seq_train/sequence_cache.json"
+    )
+    assert flags["--fused_kd_weight"] == "0.50"
+    assert str(flags["--feat_kd_cache_root"]).replace("\\", "/").endswith(
+        "processed/csl_daily/born_again_d6_mska_fp16"
+    )
+    assert flags["--feat_kd_weight"] == "0.35"
+    assert flags["--teacher_feature_dim"] == "512"
+    assert flags["--hybrid_window_kd_weight"] == "0.35"
+    assert flags["--kd_window_radius"] == "1"
+    assert flags["--kd_blank_frame_weight"] == "0.05"
+    assert flags["--kd_temperature"] == "2.0"
+
+    # Warm-start from D5 Trajectory Soup (35.04% OOF)
+    assert str(flags["--load_model_checkpoint"]).replace("\\", "/").endswith(
+        "output/stage_d7_p1_d5_trajectory_soup/best_trajectory_soup_bn_recal.pt"
+    )
+    assert "--resume_checkpoint" not in flags
+
+    for forbidden in (
+        "--teacher_cache_root",
+        "--fused_teacher_cache_root",
+        "--hand_teacher_cache_root",
+        "--kd_weight",
+        "--hand_kd_weight",
+        "--aux_ctc_weight",
+        "--ce_weight",
+        "--aux_aed_weight",
+        "--load_hand42_model_checkpoint",
+    ):
+        assert forbidden not in flags, f"Forbidden flag {forbidden} found in Stage D7-v2 command"
+
+    # Direct validation through train_cslt's actual parser and validator
+    parser = train_cslt.build_arg_parser()
+    parsed_full = parser.parse_args(cmd[5:])
+    train_cslt.validate_args(parsed_full)
+    assert parsed_full.no_ema_warmup is True
+    assert parsed_full.teacher_feature_dim == 512
+
+    # Smoke mode overrides + direct parser/validator verification
+    smoke_cmd = build_stage_d7v2_cmd(work_dir, smoke=True)
+    smoke_flags = _parse_flag_map(smoke_cmd)
+    assert smoke_flags["--epochs"] == "1"
+    assert smoke_flags["--max_train_batches"] == "32"
+    assert smoke_flags["--warmup_epochs"] == "0"
+    assert "--early_stopping_patience" not in smoke_flags
+    parsed_smoke = parser.parse_args(smoke_cmd[5:])
+    train_cslt.validate_args(parsed_smoke)
+
+    # Resume mode replaces load_model_checkpoint with resume_checkpoint
+    ckpt = tmp_path / "epoch_4_loss_1.1111.pt"
+    resume_cmd = build_stage_d7v2_cmd(work_dir, resume_ckpt=ckpt)
+    resume_flags = _parse_flag_map(resume_cmd)
+    assert resume_flags["--resume_checkpoint"] == str(ckpt)
+    assert "--load_model_checkpoint" not in resume_flags
+    parsed_resume = parser.parse_args(resume_cmd[5:])
+    train_cslt.validate_args(parsed_resume)
+
+    # Stage 2 soup command & Stage 3 wide compact OOF blank bias grid
+    soup_cmd = build_stage_d7v2_soup_cmd(tmp_path / "d7v2_dir", tmp_path / "soup_dir")
+    soup_flags = _parse_flag_map(soup_cmd)
+    assert soup_flags["--top-k"] == "5"
+    assert soup_flags["--min-epoch"] == "3"
+    assert soup_flags["--bn-mode"] == "ema_bn"
+    assert D7V2_OOF_BLANK_BIASES == (-0.55, -0.45, -0.35, -0.30, -0.25)
+
+    # Verify nested OOF wrapper restores run_stage_d7_queue.D7_OOF_BLANK_BIASES on exit
+    orig_biases = d7_queue.D7_OOF_BLANK_BIASES
+    seen_biases: list[tuple[float, ...]] = []
+
+    def _fake_oof(**kwargs):
+        seen_biases.append(d7_queue.D7_OOF_BLANK_BIASES)
+        return {"ok": True}
+
+    orig_fn = d7_queue.run_stage_d7_nested_oof_eval
+    d7_queue.run_stage_d7_nested_oof_eval = _fake_oof
+    try:
+        res = run_stage_d7v2_nested_oof_eval(
+            winning_ckpt=tmp_path / "w.pt",
+            single_best_ckpt=tmp_path / "s.pt",
+            lm_onnx_path=tmp_path / "lm.onnx",
+            lm_manifest_path=tmp_path / "lm.json",
+            out_dir=tmp_path / "oof",
+        )
+        assert res == {"ok": True}
+    finally:
+        d7_queue.run_stage_d7_nested_oof_eval = orig_fn
+    assert seen_biases == [D7V2_OOF_BLANK_BIASES]
+    assert d7_queue.D7_OOF_BLANK_BIASES == orig_biases
