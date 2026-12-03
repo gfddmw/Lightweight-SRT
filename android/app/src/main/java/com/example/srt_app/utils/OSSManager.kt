@@ -1,78 +1,120 @@
 package com.example.srt_app.utils
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
 import com.alibaba.sdk.android.oss.ClientConfiguration
 import com.alibaba.sdk.android.oss.OSSClient
-import com.alibaba.sdk.android.oss.common.auth.OSSPlainTextAKSKCredentialProvider
+import com.alibaba.sdk.android.oss.common.auth.OSSStsTokenCredentialProvider
 import com.alibaba.sdk.android.oss.model.PutObjectRequest
-import com.alibaba.sdk.android.oss.callback.OSSCompletedCallback
-import com.alibaba.sdk.android.oss.model.PutObjectResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.util.UUID
 
-class OSSManager(private val context: Context) {
-
-    // ======= 请务必确认以下两项与阿里云控制台完全一致 =======
+/**
+ * 阿里云 OSS 头像上传管理器。
+ * 强制使用后端下发的 STS 临时凭证，并在上传前按最大尺寸采样压缩图片以避免 OOM。
+ */
+class OSSManager(
+    context: Context,
+    private val stsTokenProvider: suspend () -> Result<Map<String, String>>,
+) {
+    private val appContext = context.applicationContext
     private val bucketName = "srt-app"
     private val endpoint = "oss-cn-beijing.aliyuncs.com"
-    // =====================================================
 
-    private val accessKeyId = ""
-    private val accessKeySecret = ""
-
-    private val oss: OSSClient by lazy {
-        val credentialProvider = OSSPlainTextAKSKCredentialProvider(accessKeyId, accessKeySecret)
-
-        // 配置网络参数，增加超时时间防止 Stream Closed
-        val conf = ClientConfiguration()
-        conf.connectionTimeout = 15 * 1000 // 连接超时
-        conf.socketTimeout = 15 * 1000     // 读写超时
-        conf.maxErrorRetry = 2             // 失败重试次数
-
-        OSSClient(context, "https://$endpoint", credentialProvider, conf)
-    }
-
-    /**
-     * 使用字节数组上传，更稳定，防止文件流关闭错误
-     */
-    fun uploadImage(uri: Uri, onSuccess: (String) -> Unit, onFailure: (Exception) -> Unit) {
-        val fileName = "avatars/${UUID.randomUUID()}.jpg"
-        Log.d("OSS_DEBUG", ">>> Start Upload (Bytes Mode): $fileName")
-
+    suspend fun uploadImage(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
         try {
-            // 1. 直接读取所有字节到内存
-            val inputStream = context.contentResolver.openInputStream(uri)
-            val data = inputStream?.readBytes()
-            inputStream?.close()
-
-            if (data == null || data.isEmpty()) {
-                onFailure(Exception("Selected image data is empty"))
-                return
+            val stsResult = stsTokenProvider()
+            val creds = stsResult.getOrElse { error ->
+                return@withContext Result.failure(
+                    IllegalStateException("无法获取临时上传凭证，请先在服务端配置 STS：${error.message ?: "unknown"}", error),
+                )
+            }
+            val accessKeyId = (creds["AccessKeyId"] ?: creds["accessKeyId"] ?: creds["access_key_id"]).orEmpty().trim()
+            val accessKeySecret = (creds["AccessKeySecret"] ?: creds["accessKeySecret"] ?: creds["access_key_secret"]).orEmpty().trim()
+            val securityToken = (creds["SecurityToken"] ?: creds["securityToken"] ?: creds["security_token"]).orEmpty().trim()
+            if (accessKeyId.isEmpty() || accessKeySecret.isEmpty() || securityToken.isEmpty()) {
+                return@withContext Result.failure(IllegalStateException("服务端返回的 OSS STS 临时凭证不完整"))
             }
 
-            Log.d("OSS_DEBUG", ">>> Image loaded into memory: ${data.size} bytes")
+            val compressedBytes = decodeAndCompressAvatar(uri)
+                ?: return@withContext Result.failure(IllegalArgumentException("所选图片无效或无法读取"))
 
-            // 2. 创建 PutObjectRequest，直接传入字节数组
-            val put = PutObjectRequest(bucketName, fileName, data)
+            val fileName = "avatars/${UUID.randomUUID()}.jpg"
+            val credentialProvider = OSSStsTokenCredentialProvider(accessKeyId, accessKeySecret, securityToken)
+            val conf = ClientConfiguration().apply {
+                connectionTimeout = 15 * 1000
+                socketTimeout = 15 * 1000
+                maxErrorRetry = 2
+            }
+            val oss = OSSClient(appContext, "https://$endpoint", credentialProvider, conf)
+            val put = PutObjectRequest(bucketName, fileName, compressedBytes)
+            oss.putObject(put)
 
-            // 3. 执行异步上传
-            oss.asyncPutObject(put, object : OSSCompletedCallback<PutObjectRequest, PutObjectResult> {
-                override fun onSuccess(request: PutObjectRequest?, result: PutObjectResult?) {
-                    val url = "https://$bucketName.$endpoint/$fileName"
-                    Log.i("OSS_DEBUG", ">>> UPLOAD SUCCESS: $url")
-                    onSuccess(url)
-                }
-
-                override fun onFailure(request: PutObjectRequest?, clientEx: com.alibaba.sdk.android.oss.ClientException?, serviceEx: com.alibaba.sdk.android.oss.ServiceException?) {
-                    val error = clientEx ?: serviceEx ?: Exception("Unknown OSS Error")
-                    Log.e("OSS_DEBUG", ">>> UPLOAD FAILED: ${error.message}")
-                    onFailure(error)
-                }
-            })
+            val url = "https://$bucketName.$endpoint/$fileName"
+            Log.i(TAG, "Avatar uploaded successfully: bytes=${compressedBytes.size}")
+            Result.success(url)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e("OSS_DEBUG", ">>> EXCEPTION: ${e.message}")
-            onFailure(e)
+            Log.w(TAG, "Avatar upload failed: ${e.javaClass.simpleName}")
+            Result.failure(e)
         }
+    }
+
+    private fun decodeAndCompressAvatar(uri: Uri): ByteArray? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        appContext.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input, null, bounds)
+        } ?: return null
+
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        val decodeOptions = BitmapFactory.Options().apply {
+            inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, MAX_AVATAR_DIMENSION)
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        val sampledBitmap = appContext.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input, null, decodeOptions)
+        } ?: return null
+
+        val scaledBitmap = scaleDownIfNeeded(sampledBitmap, MAX_AVATAR_DIMENSION)
+        return try {
+            ByteArrayOutputStream().use { out ->
+                scaledBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                out.toByteArray()
+            }
+        } finally {
+            if (scaledBitmap !== sampledBitmap) scaledBitmap.recycle()
+            sampledBitmap.recycle()
+        }
+    }
+
+    private fun calculateInSampleSize(width: Int, height: Int, maxDim: Int): Int {
+        var inSampleSize = 1
+        while (width / (inSampleSize * 2) >= maxDim || height / (inSampleSize * 2) >= maxDim) {
+            inSampleSize *= 2
+        }
+        return inSampleSize
+    }
+
+    private fun scaleDownIfNeeded(bitmap: Bitmap, maxDim: Int): Bitmap {
+        val maxSide = maxOf(bitmap.width, bitmap.height)
+        if (maxSide <= maxDim) return bitmap
+        val ratio = maxDim.toFloat() / maxSide.toFloat()
+        val targetW = (bitmap.width * ratio).toInt().coerceAtLeast(1)
+        val targetH = (bitmap.height * ratio).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+    }
+
+    private companion object {
+        const val TAG = "OSSManager"
+        const val MAX_AVATAR_DIMENSION = 512
+        const val JPEG_QUALITY = 82
     }
 }

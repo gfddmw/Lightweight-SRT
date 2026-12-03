@@ -69,7 +69,7 @@ fun EditProfileScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val ossManager = remember { OSSManager(context) }
+    val ossManager = remember(repository) { OSSManager(context, repository::fetchSTSToken) }
 
     val userProfile by repository.userProfile.collectAsState()
 
@@ -129,39 +129,58 @@ fun EditProfileScreen(
                             onClick = {
                                 scope.launch {
                                     isUploading = true
-                                    if (selectedImageUri != null) {
-                                        ossManager.uploadImage(
-                                            uri = selectedImageUri!!,
-                                            onSuccess = { url ->
-                                                scope.launch {
-                                                    repository.updateUserProfile(nickname, description, url)
-                                                    isUploading = false
-                                                    Toast.makeText(
-                                                        context,
-                                                        context.getString(R.string.profile_updated_avatar),
-                                                        Toast.LENGTH_SHORT,
-                                                    ).show()
-                                                    onBack()
-                                                }
-                                            },
-                                            onFailure = { ex ->
-                                                isUploading = false
+                                    try {
+                                        val selectedUri = selectedImageUri
+                                        if (selectedUri != null) {
+                                            val uploadResult = ossManager.uploadImage(selectedUri)
+                                            val url = uploadResult.getOrElse { ex ->
                                                 Toast.makeText(
                                                     context,
-                                                    context.getString(R.string.upload_failed, ex.message),
+                                                    context.getString(R.string.upload_failed, ex.message ?: "unknown"),
                                                     Toast.LENGTH_SHORT,
                                                 ).show()
-                                            },
-                                        )
-                                    } else {
-                                        repository.updateUserProfile(nickname, description)
+                                                return@launch
+                                            }
+                                            val updateResult = repository.updateUserProfile(nickname, description, url)
+                                            if (updateResult.isSuccess) {
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.profile_updated_avatar),
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                                onBack()
+                                            } else {
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(
+                                                        R.string.upload_failed,
+                                                        updateResult.exceptionOrNull()?.message ?: "update failed",
+                                                    ),
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
+                                        } else {
+                                            val updateResult = repository.updateUserProfile(nickname, description)
+                                            if (updateResult.isSuccess) {
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.profile_updated),
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                                onBack()
+                                            } else {
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(
+                                                        R.string.upload_failed,
+                                                        updateResult.exceptionOrNull()?.message ?: "update failed",
+                                                    ),
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
+                                        }
+                                    } finally {
                                         isUploading = false
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.profile_updated),
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                        onBack()
                                     }
                                 }
                             },

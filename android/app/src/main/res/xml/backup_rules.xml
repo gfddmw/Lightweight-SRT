@@ -8,6 +8,7 @@
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="sentence_translation_secure.xml" />
+    <exclude domain="sharedpref" path="secure_tokens.xml" />
     <!--
    <include domain="sharedpref" path="."/>
    <exclude domain="sharedpref" path="device.xml"/>

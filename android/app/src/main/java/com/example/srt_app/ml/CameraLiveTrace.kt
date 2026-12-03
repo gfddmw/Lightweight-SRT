@@ -1,31 +1,45 @@
 package com.example.srt_app.ml
 
 import com.google.gson.Gson
+import java.io.BufferedWriter
+import java.io.Closeable
 import java.io.File
+import java.io.FileOutputStream
+import java.io.OutputStreamWriter
 import java.util.UUID
 
-/** Small durable canary trace for devices that suppress application logcat tags. */
+/**
+ * Opt-in durable canary trace for devices that suppress application logcat tags.
+ *
+ * Disabled by default in production so camera hot paths incur zero per-frame file I/O.
+ * When enabled, keeps a single buffered writer open and caps file growth at [maxBytes].
+ */
 internal class CameraLiveTrace(
     private val output: File,
     private val sessionAttributes: Map<String, Any> = emptyMap(),
     private val sessionId: () -> String = { UUID.randomUUID().toString() },
     private val wallClockMs: () -> Long = System::currentTimeMillis,
-) {
+    private val enabled: Boolean = true,
+    private val maxBytes: Long = DEFAULT_MAX_BYTES,
+) : Closeable {
     private val gson = Gson()
+    private var writer: BufferedWriter? = null
+    private var writtenBytes: Long = 0L
 
     init {
-        runCatching {
-            output.parentFile?.mkdirs()
-            output.writeText(
-                gson.toJson(
+        if (enabled) {
+            runCatching {
+                output.parentFile?.mkdirs()
+                val stream = FileOutputStream(output, false)
+                writer = BufferedWriter(OutputStreamWriter(stream, Charsets.UTF_8), 8 * 1024)
+                appendLocked(
                     mapOf(
                         "event" to "session_start",
                         "session_id" to sessionId(),
                         "wall_clock_ms" to wallClockMs(),
-                    ) +
-                        sessionAttributes,
-                ) + "\n",
-            )
+                    ) + sessionAttributes,
+                )
+            }
         }
     }
 
@@ -41,7 +55,8 @@ internal class CameraLiveTrace(
         width: Int,
         height: Int,
     ) {
-        append(
+        if (!enabled) return
+        appendLocked(
             mapOf(
                 "event" to "camera_submit",
                 "wall_clock_ms" to wallClockMs(),
@@ -60,7 +75,8 @@ internal class CameraLiveTrace(
 
     @Synchronized
     fun recordCompletion(frameIndex: Long, inferenceMs: Long) {
-        append(
+        if (!enabled) return
+        appendLocked(
             mapOf(
                 "event" to "landmarks_complete",
                 "wall_clock_ms" to wallClockMs(),
@@ -71,6 +87,7 @@ internal class CameraLiveTrace(
     }
 
     fun recordFrameAdmission(captureTimestampNs: Long, slotDepth: Int) {
+        if (!enabled) return
         recordFrameLifecycle("frame_admission", captureTimestampNs, slotDepth)
     }
 
@@ -79,6 +96,7 @@ internal class CameraLiveTrace(
         replacedCaptureTimestampNs: Long,
         slotDepth: Int,
     ) {
+        if (!enabled) return
         recordFrameLifecycle(
             event = "frame_replacement",
             captureTimestampNs = captureTimestampNs,
@@ -88,6 +106,7 @@ internal class CameraLiveTrace(
     }
 
     fun recordFrameSubmission(captureTimestampNs: Long, frameIndex: Long, slotDepth: Int) {
+        if (!enabled) return
         recordFrameLifecycle(
             "frame_submission",
             captureTimestampNs,
@@ -97,6 +116,7 @@ internal class CameraLiveTrace(
     }
 
     fun recordFrameCallback(captureTimestampNs: Long, frameIndex: Long, slotDepth: Int) {
+        if (!enabled) return
         recordFrameLifecycle(
             "frame_callback",
             captureTimestampNs,
@@ -106,6 +126,7 @@ internal class CameraLiveTrace(
     }
 
     fun recordFrameClose(captureTimestampNs: Long, reason: String, slotDepth: Int) {
+        if (!enabled) return
         recordFrameLifecycle(
             "frame_close",
             captureTimestampNs,
@@ -116,7 +137,8 @@ internal class CameraLiveTrace(
 
     @Synchronized
     fun recordError(stage: String, message: String) {
-        append(
+        if (!enabled) return
+        appendLocked(
             mapOf(
                 "event" to "error",
                 "wall_clock_ms" to wallClockMs(),
@@ -126,8 +148,21 @@ internal class CameraLiveTrace(
         )
     }
 
-    private fun append(event: Map<String, Any>) {
-        runCatching { output.appendText(gson.toJson(event) + "\n") }
+    @Synchronized
+    override fun close() {
+        runCatching { writer?.close() }
+        writer = null
+    }
+
+    private fun appendLocked(event: Map<String, Any>) {
+        val activeWriter = writer ?: return
+        if (writtenBytes >= maxBytes) return
+        runCatching {
+            val line = gson.toJson(event) + "\n"
+            activeWriter.write(line)
+            activeWriter.flush()
+            writtenBytes += line.toByteArray(Charsets.UTF_8).size.toLong()
+        }
     }
 
     @Synchronized
@@ -137,7 +172,7 @@ internal class CameraLiveTrace(
         slotDepth: Int,
         extras: Map<String, Any> = emptyMap(),
     ) {
-        append(
+        appendLocked(
             mapOf(
                 "event" to event,
                 "wall_clock_ms" to wallClockMs(),
@@ -145,5 +180,9 @@ internal class CameraLiveTrace(
                 "slot_depth" to slotDepth,
             ) + extras,
         )
+    }
+
+    private companion object {
+        const val DEFAULT_MAX_BYTES = 4L * 1024L * 1024L
     }
 }

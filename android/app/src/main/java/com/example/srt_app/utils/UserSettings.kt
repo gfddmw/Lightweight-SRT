@@ -34,4 +34,8 @@ data class UserSettings(
     val authToken: String = "",
     val accessToken: String = "",
     val refreshToken: String = ""
-)
+) {
+    override fun toString(): String =
+        "UserSettings(appLanguage=$appLanguage, signLanguageStandard=$signLanguageStandard, " +
+            "outputLanguage=$outputLanguage, showSkeleton=$showSkeleton, isLoggedIn=$isLoggedIn, tokens=[redacted])"
+}

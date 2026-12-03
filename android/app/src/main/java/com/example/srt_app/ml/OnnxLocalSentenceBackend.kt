@@ -7,8 +7,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import com.google.gson.JsonParser
-import java.io.File
-import java.io.FileOutputStream
+import kotlinx.coroutines.CancellationException
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import kotlin.math.exp
@@ -18,9 +17,11 @@ import kotlin.math.pow
 /**
  * Native ARM64 ONNX Runtime Mobile INT8 backend for local Chinese T5 sentence generation.
  *
- * Splits generation into one-shot Encoder (emitting all 6 layers' cross-attention K/V cache)
- * plus a cached 1-step Decoder supporting runtime beam width 1, 2, or 4 with zero PyTorch
- * qnnpack reduce_range warning spam.
+ * Optimizations:
+ * - Zero-copy mmap loading from uncompressed APK assets (avoids duplicating ~101 MB into filesDir).
+ * - Zero-copy KV-cache tensor handoff across steps when beam parents remain in identity order
+ *   (always zero-copy for greedy decoding).
+ * - Cooperative per-step cancellation hook so superseded speculative decodes abort immediately.
  */
 internal class OnnxLocalSentenceBackend(
     private val env: OrtEnvironment,
@@ -35,69 +36,78 @@ internal class OnnxLocalSentenceBackend(
     private val suppressedTokenIds: IntArray,
 ) : AutoCloseable {
 
-    fun generateIds(sourceIds: LongArray, beamWidth: Int = defaultBeamWidth): LongArray {
+    fun generateIds(
+        sourceIds: LongArray,
+        beamWidth: Int = defaultBeamWidth,
+        shouldCancel: () -> Boolean = { false },
+    ): LongArray {
         require(beamWidth in 1..4) { "Unsupported beam width: $beamWidth" }
+        if (shouldCancel()) throw CancellationException("Speculative decode cancelled before encoder")
         val srcShape = longArrayOf(1L, sourceIds.size.toLong())
-        val crossTensors = ArrayList<OnnxTensor>(NUM_LAYERS * 2)
-        val crossBuffers = ArrayList<FloatArray>(NUM_LAYERS * 2)
-        val crossShapes = ArrayList<LongArray>(NUM_LAYERS * 2)
-
-        try {
-            OnnxTensor.createTensor(env, LongBuffer.wrap(sourceIds), srcShape).use { srcTensor ->
-                encoderSession.run(mapOf("source_ids" to srcTensor)).use { encResult ->
-                    for (i in 0 until NUM_LAYERS * 2) {
-                        val t = encResult[i] as OnnxTensor
-                        val sh = t.info.shape
-                        val fb = t.floatBuffer
-                        val copy = FloatArray(fb.remaining())
-                        fb.get(copy)
-                        crossBuffers.add(copy)
-                        crossShapes.add(sh)
-                        crossTensors.add(OnnxTensor.createTensor(env, FloatBuffer.wrap(copy), sh))
-                    }
+        OnnxTensor.createTensor(env, LongBuffer.wrap(sourceIds), srcShape).use { srcTensor ->
+            encoderSession.run(mapOf("source_ids" to srcTensor)).use { encResult ->
+                if (shouldCancel()) throw CancellationException("Speculative decode cancelled after encoder")
+                val crossTensors = Array(NUM_LAYERS * 2) { i -> encResult[i] as OnnxTensor }
+                return if (beamWidth == 1) {
+                    runGreedy(crossTensors, shouldCancel)
+                } else {
+                    runBeam(crossTensors, beamWidth, shouldCancel)
                 }
             }
-            return if (beamWidth == 1) {
-                runGreedy(crossTensors)
-            } else {
-                runBeam(crossTensors, beamWidth)
-            }
-        } finally {
-            for (t in crossTensors) runCatching { t.close() }
         }
     }
 
-    private fun runGreedy(crossTensors: List<OnnxTensor>): LongArray {
+    private fun runGreedy(
+        crossTensors: Array<OnnxTensor>,
+        shouldCancel: () -> Boolean,
+    ): LongArray {
         val outIds = LongArray(maxTargetTokens)
         var outLen = 0
-        var prevToken = startTokenId.toLong()
-        var pastK = Array(NUM_LAYERS) { FloatArray(0) }
-        var pastV = Array(NUM_LAYERS) { FloatArray(0) }
+        val tokenBuf = LongArray(1) { startTokenId.toLong() }
+        val tokenShape = longArrayOf(1L, 1L)
+        val feeds = HashMap<String, OnnxTensor>(1 + NUM_LAYERS * 4)
+        for (layer in 0 until NUM_LAYERS) {
+            feeds[CROSS_K_NAMES[layer]] = crossTensors[2 * layer]
+            feeds[CROSS_V_NAMES[layer]] = crossTensors[2 * layer + 1]
+        }
 
-        for (pos in 0 until maxTargetTokens) {
-            var allDone = false
-            val feeds = HashMap<String, OnnxTensor>(1 + NUM_LAYERS * 4)
-            val owned = ArrayList<OnnxTensor>(1 + NUM_LAYERS * 2)
-            try {
-                val tokTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(prevToken)), longArrayOf(1L, 1L))
-                owned.add(tokTensor)
-                feeds["input_ids"] = tokTensor
-                val pastShape = longArrayOf(1L, NUM_HEADS.toLong(), pos.toLong(), HEAD_DIM.toLong())
-                for (layer in 0 until NUM_LAYERS) {
-                    val kt = OnnxTensor.createTensor(env, FloatBuffer.wrap(pastK[layer]), pastShape)
-                    val vt = OnnxTensor.createTensor(env, FloatBuffer.wrap(pastV[layer]), pastShape)
-                    owned.add(kt); owned.add(vt)
-                    feeds[PAST_K_NAMES[layer]] = kt
-                    feeds[PAST_V_NAMES[layer]] = vt
-                    feeds[CROSS_K_NAMES[layer]] = crossTensors[2 * layer]
-                    feeds[CROSS_V_NAMES[layer]] = crossTensors[2 * layer + 1]
-                }
+        val emptyPastShape = longArrayOf(1L, NUM_HEADS.toLong(), 0L, HEAD_DIM.toLong())
+        val emptyPastBuf = FloatArray(0)
+        var prevResult: OrtSession.Result? = null
+        var logitsBuf: FloatArray? = null
 
-                decoderSession.run(feeds).use { decResult ->
-                    val logitsTensor = decResult[0] as OnnxTensor
-                    val lb = logitsTensor.floatBuffer
+        try {
+            for (pos in 0 until maxTargetTokens) {
+                if (shouldCancel()) throw CancellationException("Speculative greedy decode cancelled at step $pos")
+                val stepOwned = ArrayList<OnnxTensor>(1 + if (prevResult == null) NUM_LAYERS * 2 else 0)
+                var currentResult: OrtSession.Result? = null
+                try {
+                    val tokTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(tokenBuf), tokenShape)
+                    stepOwned.add(tokTensor)
+                    feeds["input_ids"] = tokTensor
+
+                    val cachedPrev = prevResult
+                    if (cachedPrev == null) {
+                        for (layer in 0 until NUM_LAYERS) {
+                            val kt = OnnxTensor.createTensor(env, FloatBuffer.wrap(emptyPastBuf), emptyPastShape)
+                            val vt = OnnxTensor.createTensor(env, FloatBuffer.wrap(emptyPastBuf), emptyPastShape)
+                            stepOwned.add(kt)
+                            stepOwned.add(vt)
+                            feeds[PAST_K_NAMES[layer]] = kt
+                            feeds[PAST_V_NAMES[layer]] = vt
+                        }
+                    } else {
+                        // Zero-copy handoff: reuse previous step's native present_k/v tensors directly.
+                        for (layer in 0 until NUM_LAYERS) {
+                            feeds[PAST_K_NAMES[layer]] = cachedPrev[1 + 2 * layer] as OnnxTensor
+                            feeds[PAST_V_NAMES[layer]] = cachedPrev[2 + 2 * layer] as OnnxTensor
+                        }
+                    }
+
+                    currentResult = decoderSession.run(feeds)
+                    val lb = (currentResult[0] as OnnxTensor).floatBuffer
                     val vocabSize = lb.remaining()
-                    val logits = FloatArray(vocabSize)
+                    val logits = logitsBuf?.takeIf { it.size == vocabSize } ?: FloatArray(vocabSize).also { logitsBuf = it }
                     lb.get(logits)
                     for (sup in suppressedTokenIds) {
                         if (sup in 0 until vocabSize) logits[sup] = NEG_INF_SCORE
@@ -105,77 +115,101 @@ internal class OnnxLocalSentenceBackend(
                     var bestId = 0
                     var bestVal = Float.NEGATIVE_INFINITY
                     for (v in 0 until vocabSize) {
-                        if (logits[v] > bestVal) {
-                            bestVal = logits[v]
+                        val x = logits[v]
+                        if (x > bestVal) {
+                            bestVal = x
                             bestId = v
                         }
                     }
                     outIds[outLen++] = bestId.toLong()
-                    prevToken = bestId.toLong()
+                    tokenBuf[0] = bestId.toLong()
                     if (bestId == eosTokenId) {
+                        currentResult.close()
+                        currentResult = null
                         return outIds.copyOf(outLen)
                     }
-                    val nextK = Array(NUM_LAYERS) { layer ->
-                        val fb = (decResult[1 + 2 * layer] as OnnxTensor).floatBuffer
-                        FloatArray(fb.remaining()).also { fb.get(it) }
-                    }
-                    val nextV = Array(NUM_LAYERS) { layer ->
-                        val fb = (decResult[2 + 2 * layer] as OnnxTensor).floatBuffer
-                        FloatArray(fb.remaining()).also { fb.get(it) }
-                    }
-                    pastK = nextK
-                    pastV = nextV
+
+                    // Release previous step's native result and promote currentResult for next step.
+                    prevResult?.close()
+                    prevResult = currentResult
+                    currentResult = null
+                } finally {
+                    currentResult?.let { runCatching { it.close() } }
+                    for (t in stepOwned) runCatching { t.close() }
                 }
-            } finally {
-                for (t in owned) runCatching { t.close() }
             }
+            return outIds.copyOf(outLen)
+        } finally {
+            prevResult?.let { runCatching { it.close() } }
         }
-        return outIds.copyOf(outLen)
     }
 
-    private fun runBeam(crossTensors: List<OnnxTensor>, width: Int): LongArray {
+    private fun runBeam(
+        crossTensors: Array<OnnxTensor>,
+        width: Int,
+        shouldCancel: () -> Boolean,
+    ): LongArray {
         val prevTokens = LongArray(width) { startTokenId.toLong() }
+        val tokenShape = longArrayOf(width.toLong(), 1L)
         val scores = FloatArray(width) { if (it == 0) 0f else NEG_INF_SCORE }
         val finished = BooleanArray(width)
         val lengths = IntArray(width)
         val sequences = Array(width) { LongArray(maxTargetTokens) }
 
-        var pastK = Array(NUM_LAYERS) { FloatArray(0) }
-        var pastV = Array(NUM_LAYERS) { FloatArray(0) }
-
         val topScores = FloatArray(width)
         val topParents = IntArray(width)
         val topTokens = IntArray(width)
 
-        for (pos in 0 until maxTargetTokens) {
-            var allDone = false
-            val feeds = HashMap<String, OnnxTensor>(1 + NUM_LAYERS * 4)
-            val owned = ArrayList<OnnxTensor>(1 + NUM_LAYERS * 2)
-            try {
-                val tokTensor = OnnxTensor.createTensor(
-                    env,
-                    LongBuffer.wrap(prevTokens),
-                    longArrayOf(width.toLong(), 1L),
-                )
-                owned.add(tokTensor)
-                feeds["input_ids"] = tokTensor
-                val pastShape = longArrayOf(width.toLong(), NUM_HEADS.toLong(), pos.toLong(), HEAD_DIM.toLong())
-                for (layer in 0 until NUM_LAYERS) {
-                    val kt = OnnxTensor.createTensor(env, FloatBuffer.wrap(pastK[layer]), pastShape)
-                    val vt = OnnxTensor.createTensor(env, FloatBuffer.wrap(pastV[layer]), pastShape)
-                    owned.add(kt); owned.add(vt)
-                    feeds[PAST_K_NAMES[layer]] = kt
-                    feeds[PAST_V_NAMES[layer]] = vt
-                    feeds[CROSS_K_NAMES[layer]] = crossTensors[2 * layer]
-                    feeds[CROSS_V_NAMES[layer]] = crossTensors[2 * layer + 1]
-                }
+        val feeds = HashMap<String, OnnxTensor>(1 + NUM_LAYERS * 4)
+        for (layer in 0 until NUM_LAYERS) {
+            feeds[CROSS_K_NAMES[layer]] = crossTensors[2 * layer]
+            feeds[CROSS_V_NAMES[layer]] = crossTensors[2 * layer + 1]
+        }
 
-                decoderSession.run(feeds).use { decResult ->
-                    val logitsTensor = decResult[0] as OnnxTensor
-                    val lb = logitsTensor.floatBuffer
+        // Either hold direct native Result from previous step (zero-copy when parents == [0..width-1])
+        // or reordered FloatArrays when beam parents were permuted.
+        var prevZeroCopyResult: OrtSession.Result? = null
+        var pastK: Array<FloatArray>? = Array(NUM_LAYERS) { FloatArray(0) }
+        var pastV: Array<FloatArray>? = Array(NUM_LAYERS) { FloatArray(0) }
+        var logitsBuf: FloatArray? = null
+
+        try {
+            for (pos in 0 until maxTargetTokens) {
+                if (shouldCancel()) throw CancellationException("Speculative beam decode cancelled at step $pos")
+                var allDone = false
+                val stepOwned = ArrayList<OnnxTensor>(1 + NUM_LAYERS * 2)
+                var currentResult: OrtSession.Result? = null
+                try {
+                    val tokTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(prevTokens), tokenShape)
+                    stepOwned.add(tokTensor)
+                    feeds["input_ids"] = tokTensor
+
+                    val cachedPrev = prevZeroCopyResult
+                    if (cachedPrev != null) {
+                        for (layer in 0 until NUM_LAYERS) {
+                            feeds[PAST_K_NAMES[layer]] = cachedPrev[1 + 2 * layer] as OnnxTensor
+                            feeds[PAST_V_NAMES[layer]] = cachedPrev[2 + 2 * layer] as OnnxTensor
+                        }
+                    } else {
+                        val pk = pastK!!
+                        val pv = pastV!!
+                        val pastShape = longArrayOf(width.toLong(), NUM_HEADS.toLong(), pos.toLong(), HEAD_DIM.toLong())
+                        for (layer in 0 until NUM_LAYERS) {
+                            val kt = OnnxTensor.createTensor(env, FloatBuffer.wrap(pk[layer]), pastShape)
+                            val vt = OnnxTensor.createTensor(env, FloatBuffer.wrap(pv[layer]), pastShape)
+                            stepOwned.add(kt)
+                            stepOwned.add(vt)
+                            feeds[PAST_K_NAMES[layer]] = kt
+                            feeds[PAST_V_NAMES[layer]] = vt
+                        }
+                    }
+
+                    currentResult = decoderSession.run(feeds)
+                    val lb = (currentResult[0] as OnnxTensor).floatBuffer
                     val totalLogits = lb.remaining()
                     val vocabSize = totalLogits / width
-                    val logits = FloatArray(totalLogits)
+                    val logits = logitsBuf?.takeIf { it.size == totalLogits }
+                        ?: FloatArray(totalLogits).also { logitsBuf = it }
                     lb.get(logits)
 
                     topScores.fill(Float.NEGATIVE_INFINITY)
@@ -219,8 +253,10 @@ internal class OnnxLocalSentenceBackend(
                     val nextSeqs = Array(width) { LongArray(maxTargetTokens) }
                     val nextFinished = BooleanArray(width)
                     val nextLengths = IntArray(width)
+                    var identityParents = true
                     for (k in 0 until width) {
                         val p = topParents[k]
+                        if (p != k) identityParents = false
                         val tok = topTokens[k]
                         scores[k] = topScores[k]
                         prevTokens[k] = tok.toLong()
@@ -238,27 +274,39 @@ internal class OnnxLocalSentenceBackend(
 
                     if (finished.all { it }) {
                         allDone = true
+                    } else if (identityParents) {
+                        // Zero-copy fast path: beams stayed in-place, hand off native tensors directly.
+                        prevZeroCopyResult?.close()
+                        prevZeroCopyResult = currentResult
+                        currentResult = null
+                        pastK = null
+                        pastV = null
                     } else {
                         val stepLen = pos + 1
                         val perBeamFloats = NUM_HEADS * stepLen * HEAD_DIM
                         val nextK = Array(NUM_LAYERS) { layer ->
-                            val fb = (decResult[1 + 2 * layer] as OnnxTensor).floatBuffer
+                            val fb = (currentResult[1 + 2 * layer] as OnnxTensor).floatBuffer
                             val raw = FloatArray(fb.remaining()).also { fb.get(it) }
                             reorderCache(raw, topParents, width, perBeamFloats)
                         }
                         val nextV = Array(NUM_LAYERS) { layer ->
-                            val fb = (decResult[2 + 2 * layer] as OnnxTensor).floatBuffer
+                            val fb = (currentResult[2 + 2 * layer] as OnnxTensor).floatBuffer
                             val raw = FloatArray(fb.remaining()).also { fb.get(it) }
                             reorderCache(raw, topParents, width, perBeamFloats)
                         }
+                        prevZeroCopyResult?.close()
+                        prevZeroCopyResult = null
                         pastK = nextK
                         pastV = nextV
                     }
+                } finally {
+                    currentResult?.let { runCatching { it.close() } }
+                    for (t in stepOwned) runCatching { t.close() }
                 }
-            } finally {
-                for (t in owned) runCatching { t.close() }
+                if (allDone) break
             }
-            if (allDone) break
+        } finally {
+            prevZeroCopyResult?.let { runCatching { it.close() } }
         }
 
         val anyFinished = finished.any { it }
@@ -347,23 +395,34 @@ internal class OnnxLocalSentenceBackend(
             )
             val encAsset = manifest["encoder_asset"].asString
             val encHash = manifest["encoder_sha256"].asString
+            val encBytes = manifest["encoder_bytes"]?.asLong
             val decAsset = manifest["decoder_asset"].asString
             val decHash = manifest["decoder_sha256"].asString
+            val decBytes = manifest["decoder_bytes"]?.asLong
 
-            val encPath = prepareAssetFile(context, encAsset, encHash)
-            val decPath = prepareAssetFile(context, decAsset, decHash)
+            val encMapped = OnnxCslDailyBackend.tryMapUncompressedAsset(context, encAsset)
+            val decMapped = OnnxCslDailyBackend.tryMapUncompressedAsset(context, decAsset)
+            val encPath = if (encMapped == null) OnnxCslDailyBackend.prepareAssetFile(context, encAsset, encHash, encBytes) else null
+            val decPath = if (decMapped == null) OnnxCslDailyBackend.prepareAssetFile(context, decAsset, decHash, decBytes) else null
             val assetMs = SystemClock.elapsedRealtime() - startedAt
 
             val loadStart = SystemClock.elapsedRealtime()
             val env = OrtEnvironment.getEnvironment()
-            val opts = OrtSession.SessionOptions().apply {
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                setIntraOpNumThreads(threadCount)
-                setInterOpNumThreads(1)
+            val (encSession, decSession) = OrtSession.SessionOptions().use { opts ->
+                opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                opts.setIntraOpNumThreads(threadCount)
+                opts.setInterOpNumThreads(1)
+                val enc = if (encMapped != null) env.createSession(encMapped, opts) else env.createSession(encPath!!, opts)
+                val dec = try {
+                    if (decMapped != null) env.createSession(decMapped, opts) else env.createSession(decPath!!, opts)
+                } catch (error: Throwable) {
+                    runCatching { enc.close() }
+                    throw error
+                }
+                enc to dec
             }
-            val encSession = env.createSession(encPath, opts)
-            val decSession = env.createSession(decPath, opts)
             val loadMs = SystemClock.elapsedRealtime() - loadStart
+            val loadMode = if (encMapped != null && decMapped != null) "mmap" else "staged_file"
 
             val suppressed = manifest.getAsJsonArray("suppressed_token_ids")
                 .map { it.asInt }
@@ -371,7 +430,7 @@ internal class OnnxLocalSentenceBackend(
             val beamWidth = manifest["beam_width"]?.asInt ?: 2
             Log.i(
                 PERF_TAG,
-                "onnx_t5_init threads=$threadCount beam=$beamWidth asset_ms=$assetMs load_ms=$loadMs",
+                "onnx_t5_init mode=$loadMode threads=$threadCount beam=$beamWidth asset_ms=$assetMs load_ms=$loadMs",
             )
             return OnnxLocalSentenceBackend(
                 env = env,
@@ -385,22 +444,6 @@ internal class OnnxLocalSentenceBackend(
                 eosTokenId = manifest["eos_token_id"]?.asInt ?: 102,
                 suppressedTokenIds = suppressed,
             )
-        }
-
-        private fun prepareAssetFile(context: Context, assetName: String, expectedHash: String): String {
-            val file = File(context.filesDir, assetName)
-            val marker = File(context.filesDir, "$assetName.sha256")
-            val cached = runCatching { if (marker.isFile) marker.readText(Charsets.UTF_8).trim() else null }.getOrNull()
-            if (file.isFile && file.length() > 0L && cached == expectedHash) {
-                return file.absolutePath
-            }
-            val tmp = File(context.filesDir, "$assetName.tmp")
-            context.assets.open(assetName).use { input ->
-                FileOutputStream(tmp, false).use { output -> input.copyTo(output) }
-            }
-            check(tmp.renameTo(file)) { "Unable to stage ONNX sentence asset $assetName" }
-            marker.writeText(expectedHash, Charsets.UTF_8)
-            return file.absolutePath
         }
     }
 }

@@ -40,6 +40,14 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+    }
+
+    androidResources {
+        // Keep model binaries uncompressed so ONNX Runtime & MediaPipe can mmap directly from APK.
+        noCompress += listOf("onnx", "task")
     }
 
     flavorDimensions += "frontEnd"
@@ -66,7 +74,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -111,7 +120,6 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.0")
     implementation("androidx.camera:camera-view:1.4.0")
     implementation("androidx.camera:camera-extensions:1.4.0")
-    implementation("com.google.code.gson:gson:2.10.1")
 
     // DataStore
     implementation("androidx.datastore:datastore-preferences:1.1.1")
@@ -139,15 +147,14 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.code.gson:gson:2.10.1")
 
-    // PyTorch
-    implementation("org.pytorch:pytorch_android_lite:1.13.1")
-    implementation("org.pytorch:pytorch_android_torchvision_lite:1.13.1")
+    // On-device inference runtime (ONNX Runtime Mobile only in main APK; PyTorch Lite kept test-only for legacy benchmarks)
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     // Aliyun OSS
     implementation("com.aliyun.dpa:oss-android-sdk:2.9.19")
 
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("org.pytorch:pytorch_android_lite:1.13.1")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation(platform("androidx.compose:compose-bom:2024.09.00"))

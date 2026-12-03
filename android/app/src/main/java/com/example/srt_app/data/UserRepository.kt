@@ -2,31 +2,34 @@ package com.example.srt_app.data
 
 import android.content.Context
 import android.util.Log
+import com.example.srt_app.utils.AliCloudClient
+import com.example.srt_app.utils.SettingsManager
+import com.example.srt_app.utils.TokenManager
+import com.google.gson.annotations.SerializedName
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import com.example.srt_app.utils.TokenManager
-import com.example.srt_app.utils.SettingsManager
-import com.example.srt_app.utils.AliCloudClient
-import com.google.gson.annotations.SerializedName
+import java.net.URLEncoder
 
 class UserRepository(
-    private val context: Context, 
-    private val userDao: UserDao,
+    context: Context,
+    @Suppress("UNUSED_PARAMETER") userDao: UserDao,
     private val settingsManager: SettingsManager,
     private val tokenManager: TokenManager
 ) {
+    @Suppress("unused")
+    private val appContext = context.applicationContext
     private val aliClient = AliCloudClient()
 
-    private val _userProfile = MutableStateFlow<UserProfile>(UserProfile())
+    private val _userProfile = MutableStateFlow(UserProfile())
     val userProfile: StateFlow<UserProfile> = _userProfile.asStateFlow()
 
-    init {
-        Log.i("SRT_DEBUG", "UserRepository: Switching to AliCloud Backend.")
-    }
+    private fun encodeQueryValue(value: String): String =
+        URLEncoder.encode(value, Charsets.UTF_8.name())
 
     /**
      * 实现阿里云登录逻辑
@@ -44,17 +47,14 @@ class UserRepository(
             if (response != null) {
                 tokenManager.saveTokens(response.accessToken, response.refreshToken)
                 aliClient.updateToken(response.accessToken)
-                
-                // 保存登录状态及用户名，以便下次同步
                 settingsManager.setLoggedIn(true, response.user.username)
-                
-                // 立即去云端拉取最完整的 Profile (包含头像)
                 fetchUserProfile(response.user.username)
-                
                 Result.success(response)
             } else {
                 Result.failure(Exception("Login failed on AliCloud"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -65,44 +65,38 @@ class UserRepository(
      */
     suspend fun fetchUserProfile(username: String = ""): Result<UserProfile> = withContext(Dispatchers.IO) {
         try {
-            // 确定目标用户名
             var targetUsername = username
             if (targetUsername.isEmpty()) {
-                // 如果参数为空，先尝试从 DataStore 读取已保存的用户名
                 val prefs = settingsManager.settingsFlow.first()
                 targetUsername = prefs.savedUsername
             }
-            
+
             if (targetUsername.isEmpty() || targetUsername == "Guest") {
                 return@withContext Result.failure(Exception("No user logged in"))
             }
 
-            Log.d("SRT_DEBUG", ">>> Fetching Profile for: $targetUsername")
-
             val response = aliClient.request(
                 method = "GET",
-                path = "/get_profile?username=$targetUsername",
+                path = "/get_profile?username=${encodeQueryValue(targetUsername)}",
                 responseType = Map::class.java
             )
 
             if (response != null && (response["status"] == "success" || response["statusCode"] == 200.0)) {
-                // 处理复杂的 Map 类型转换
                 val profileMap = response["profile"] as? Map<*, *>
                 val newProfile = UserProfile(
                     nickname = profileMap?.get("nickname") as? String ?: targetUsername,
                     description = profileMap?.get("description") as? String ?: "Offline User",
                     avatarUrl = profileMap?.get("avatarUrl") as? String ?: ""
                 )
-                
-                Log.i("SRT_DEBUG", ">>> PROFILE FETCHED: Nickname=${newProfile.nickname}, Avatar=${newProfile.avatarUrl}")
-                
                 _userProfile.value = newProfile
                 Result.success(newProfile)
             } else {
                 Result.failure(Exception("Profile not found on cloud"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e("SRT_DEBUG", ">>> Fetch Profile Error: ${e.message}")
+            Log.w(TAG, "Fetch profile error: ${e.javaClass.simpleName}")
             Result.failure(e)
         }
     }
@@ -111,7 +105,6 @@ class UserRepository(
         val token = tokenManager.getAccessToken()
         if (token.isNotEmpty()) {
             aliClient.updateToken(token)
-            // 冷启动时同步一次云端资料
             fetchUserProfile()
         }
     }
@@ -129,7 +122,11 @@ class UserRepository(
             )
             val id = response?.get("verification_id") as? String ?: ""
             if (id.isNotEmpty()) Result.success(id) else Result.failure(Exception("Send failed"))
-        } catch (e: Exception) { Result.failure(e) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     /**
@@ -145,11 +142,18 @@ class UserRepository(
             )
             if (response != null) {
                 tokenManager.saveTokens(response.accessToken, response.refreshToken)
+                aliClient.updateToken(response.accessToken)
                 settingsManager.setLoggedIn(true, response.user.username)
                 fetchUserProfile(response.user.username)
                 Result.success(response)
-            } else Result.failure(Exception("Login failed"))
-        } catch (e: Exception) { Result.failure(e) }
+            } else {
+                Result.failure(Exception("Login failed"))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     /**
@@ -171,11 +175,18 @@ class UserRepository(
             )
             if (response != null) {
                 tokenManager.saveTokens(response.accessToken, response.refreshToken)
+                aliClient.updateToken(response.accessToken)
                 settingsManager.setLoggedIn(true, response.user.username)
                 _userProfile.value = UserProfile(nickname = response.user.username)
                 Result.success(response)
-            } else Result.failure(Exception("Register failed"))
-        } catch (e: Exception) { Result.failure(e) }
+            } else {
+                Result.failure(Exception("Register failed"))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     /**
@@ -183,23 +194,24 @@ class UserRepository(
      */
     suspend fun updateUserProfile(nickname: String, description: String, avatarUrl: String = ""): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            // 注意：这里由于 _userProfile.value.nickname 在云端同步后已经是真实昵称了
-            // 为了安全，我们需要使用保存在 DataStore 中的唯一 username 作为主键
             val prefs = settingsManager.settingsFlow.first()
             val currentUsername = prefs.savedUsername
-            
+            if (currentUsername.isEmpty()) {
+                return@withContext Result.failure(Exception("No user logged in"))
+            }
+
             val updateData = mutableMapOf(
                 "username" to currentUsername,
-                "nickname" to nickname, 
+                "nickname" to nickname,
                 "description" to description
             )
             if (avatarUrl.isNotEmpty()) {
                 updateData["avatarUrl"] = avatarUrl
             }
-            
+
             val response = aliClient.request(
                 method = "POST",
-                path = "/update_profile?username=$currentUsername",
+                path = "/update_profile?username=${encodeQueryValue(currentUsername)}",
                 body = updateData,
                 responseType = Map::class.java
             )
@@ -214,6 +226,8 @@ class UserRepository(
             } else {
                 Result.failure(Exception("Update failed"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -221,6 +235,7 @@ class UserRepository(
 
     suspend fun logout() {
         tokenManager.clear()
+        aliClient.updateToken("")
         settingsManager.logout()
         _userProfile.value = UserProfile()
     }
@@ -236,14 +251,22 @@ class UserRepository(
                 responseType = Map::class.java
             )
             if (response != null) {
-                @Suppress("UNCHECKED_CAST")
-                Result.success(response as Map<String, String>)
+                val safeMap = response.entries.associate { (k, v) ->
+                    k.toString() to (v?.toString() ?: "")
+                }
+                Result.success(safeMap)
             } else {
                 Result.failure(Exception("Failed to get STS token"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private companion object {
+        const val TAG = "UserRepository"
     }
 }
 

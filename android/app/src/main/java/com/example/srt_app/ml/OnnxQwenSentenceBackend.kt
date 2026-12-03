@@ -7,8 +7,6 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import com.google.gson.JsonParser
-import java.io.File
-import java.io.FileOutputStream
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 
@@ -171,21 +169,23 @@ internal class OnnxQwenSentenceBackend(
 
             val tokJson = context.assets.open(tokAsset).bufferedReader(Charsets.UTF_8).use { it.readText() }
             val tokenizer = Qwen2BpeTokenizer.fromJson(tokJson)
-            val modelPath = prepareAssetFile(context, modelAsset, modelHash)
+            val mapped = OnnxCslDailyBackend.tryMapUncompressedAsset(context, modelAsset)
+            val modelPath = if (mapped == null) OnnxCslDailyBackend.prepareAssetFile(context, modelAsset, modelHash) else null
             val assetMs = SystemClock.elapsedRealtime() - startedAt
 
             val loadStart = SystemClock.elapsedRealtime()
             val env = OrtEnvironment.getEnvironment()
-            val opts = OrtSession.SessionOptions().apply {
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                setIntraOpNumThreads(threadCount)
-                setInterOpNumThreads(1)
+            val session = OrtSession.SessionOptions().use { opts ->
+                opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                opts.setIntraOpNumThreads(threadCount)
+                opts.setInterOpNumThreads(1)
+                if (mapped != null) env.createSession(mapped, opts) else env.createSession(modelPath!!, opts)
             }
-            val session = env.createSession(modelPath, opts)
             val loadMs = SystemClock.elapsedRealtime() - loadStart
+            val loadMode = if (mapped != null) "mmap" else "staged_file"
             Log.i(
                 PERF_TAG,
-                "onnx_qwen25_init threads=$threadCount asset_ms=$assetMs load_ms=$loadMs " +
+                "onnx_qwen25_init mode=$loadMode threads=$threadCount asset_ms=$assetMs load_ms=$loadMs " +
                     "vocab=${manifest["vocab_size"].asInt}",
             )
             return OnnxQwenSentenceBackend(
@@ -197,22 +197,6 @@ internal class OnnxQwenSentenceBackend(
                 headDim = manifest["head_dim"]?.asInt ?: 64,
                 maxNewTokens = manifest["max_new_tokens"]?.asInt ?: 64,
             )
-        }
-
-        private fun prepareAssetFile(context: Context, assetName: String, expectedHash: String): String {
-            val file = File(context.filesDir, assetName)
-            val marker = File(context.filesDir, "$assetName.sha256")
-            val cached = runCatching { if (marker.isFile) marker.readText(Charsets.UTF_8).trim() else null }.getOrNull()
-            if (file.isFile && file.length() > 0L && cached == expectedHash) {
-                return file.absolutePath
-            }
-            val tmp = File(context.filesDir, "$assetName.tmp")
-            context.assets.open(assetName).use { input ->
-                FileOutputStream(tmp, false).use { output -> input.copyTo(output) }
-            }
-            check(tmp.renameTo(file)) { "Unable to stage Qwen2.5 ONNX asset $assetName" }
-            marker.writeText(expectedHash, Charsets.UTF_8)
-            return file.absolutePath
         }
     }
 }

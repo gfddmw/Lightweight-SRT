@@ -34,6 +34,7 @@ class HolisticLandmarkerHelper(
     private val cameraForce30Fps: Boolean = false,
     private val cameraInputFormat: CameraInputFormat = CameraInputFormat.RGBA,
     private val cameraOwnerExecutor: Executor = Executor { command -> command.run() },
+    private val enableLiveTrace: Boolean = false,
     private val listener: Listener,
 ) {
     private val taskSchedule = HolisticTaskSchedule()
@@ -55,6 +56,7 @@ class HolisticLandmarkerHelper(
             "input_format" to cameraInputFormat.launchName,
             "hand_detection_confidence" to handDetectionConfidence,
         ),
+        enabled = enableLiveTrace,
     )
     private var activeDelegate: CameraLandmarkerDelegate = cameraDelegate
     private var integratedHolisticBackend: CameraHolisticBackend? = null
@@ -84,7 +86,7 @@ class HolisticLandmarkerHelper(
         delegate: CameraLandmarkerDelegate,
         allowCpuFallback: Boolean,
     ) {
-        close()
+        closeBackends()
         taskSchedule.reset()
         activeDelegate = delegate
         try {
@@ -144,7 +146,7 @@ class HolisticLandmarkerHelper(
                     .build(),
             )
         } catch (error: Throwable) {
-            close()
+            closeBackends()
             if (allowCpuFallback && delegate == CameraLandmarkerDelegate.GPU) {
                 Log.w(TAG, "GPU delegate initialization failed; falling back to CPU", error)
                 setupWithDelegate(CameraLandmarkerDelegate.CPU, allowCpuFallback = false)
@@ -546,6 +548,11 @@ class HolisticLandmarkerHelper(
     }
 
     fun close() {
+        closeBackends()
+        cameraLiveTrace.close()
+    }
+
+    private fun closeBackends() {
         pendingIntegratedFrames.clear()?.let { pending ->
             val captureTimestampNs = pending.imageProxy.imageInfo.timestamp
             pending.imageProxy.close()

@@ -4,21 +4,20 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import com.example.srt_app.ml.DEPLOYED_OUTPUT_LANGUAGE
 import com.example.srt_app.ml.DEPLOYED_SIGN_LANGUAGE
 import com.example.srt_app.ml.deployedOutputLanguage
 import com.example.srt_app.ml.deployedSignLanguage
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
 import java.io.IOException
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
 class SettingsManager(context: Context) {
 
-    private val dataStore = context.dataStore
+    private val dataStore = context.applicationContext.dataStore
 
     object PreferencesKeys {
         val APP_LANGUAGE = stringPreferencesKey("app_language")
@@ -31,7 +30,7 @@ class SettingsManager(context: Context) {
         val DISPLAY_DURATION = stringPreferencesKey("display_duration")
         val FLASH_ON_TRANSLATION = booleanPreferencesKey("flash_on_translation")
         val VIBRATION = booleanPreferencesKey("vibration")
-        
+
         // Auth State (Minimal)
         val IS_LOGGED_IN = booleanPreferencesKey("is_logged_in")
         val SAVED_USERNAME = stringPreferencesKey("saved_username")
@@ -46,7 +45,7 @@ class SettingsManager(context: Context) {
             }
         }.map { preferences ->
             LocalPreferences(
-                appLanguage = "zh",
+                appLanguage = normalizeAppLanguage(preferences[PreferencesKeys.APP_LANGUAGE]),
                 signLanguageStandard = deployedSignLanguage(
                     preferences[PreferencesKeys.SIGN_LANGUAGE_STANDARD],
                 ),
@@ -66,7 +65,7 @@ class SettingsManager(context: Context) {
         }
 
     suspend fun setLoggedIn(loggedIn: Boolean, username: String = "") {
-        dataStore.edit { 
+        dataStore.edit {
             it[PreferencesKeys.IS_LOGGED_IN] = loggedIn
             if (username.isNotEmpty()) {
                 it[PreferencesKeys.SAVED_USERNAME] = username
@@ -75,14 +74,30 @@ class SettingsManager(context: Context) {
     }
 
     suspend fun logout() {
-        dataStore.edit { 
+        dataStore.edit {
             it[PreferencesKeys.IS_LOGGED_IN] = false
             it[PreferencesKeys.SAVED_USERNAME] = ""
         }
     }
 
+    /** Atomically persist all user preference fields in a single DataStore transaction. */
+    suspend fun updatePreferences(updated: UserSettings) {
+        dataStore.edit { prefs ->
+            prefs[PreferencesKeys.APP_LANGUAGE] = normalizeAppLanguage(updated.appLanguage)
+            prefs[PreferencesKeys.SIGN_LANGUAGE_STANDARD] = DEPLOYED_SIGN_LANGUAGE
+            prefs[PreferencesKeys.OUTPUT_LANGUAGE] = DEPLOYED_OUTPUT_LANGUAGE
+            prefs[PreferencesKeys.SHOW_SKELETON] = updated.showSkeleton
+            prefs[PreferencesKeys.CONFIDENCE_THRESHOLD] = updated.confidenceThreshold
+            prefs[PreferencesKeys.AUTO_FOCUS] = updated.autoFocus
+            prefs[PreferencesKeys.TEXT_SIZE] = updated.textSize
+            prefs[PreferencesKeys.DISPLAY_DURATION] = updated.displayDuration
+            prefs[PreferencesKeys.FLASH_ON_TRANSLATION] = updated.flashOnTranslation
+            prefs[PreferencesKeys.VIBRATION] = updated.vibration
+        }
+    }
+
     suspend fun updateAppLanguage(language: String) {
-        dataStore.edit { it[PreferencesKeys.APP_LANGUAGE] = language }
+        dataStore.edit { it[PreferencesKeys.APP_LANGUAGE] = normalizeAppLanguage(language) }
     }
 
     suspend fun updateSignLanguageStandard(@Suppress("UNUSED_PARAMETER") standard: String) {
@@ -121,8 +136,27 @@ class SettingsManager(context: Context) {
         dataStore.edit { it[PreferencesKeys.VIBRATION] = enabled }
     }
 
+    /** Reset only user preference keys while preserving active login session state. */
     suspend fun resetSettings() {
-        dataStore.edit { it.clear() }
+        dataStore.edit { prefs ->
+            prefs.remove(PreferencesKeys.APP_LANGUAGE)
+            prefs.remove(PreferencesKeys.SIGN_LANGUAGE_STANDARD)
+            prefs.remove(PreferencesKeys.OUTPUT_LANGUAGE)
+            prefs.remove(PreferencesKeys.SHOW_SKELETON)
+            prefs.remove(PreferencesKeys.CONFIDENCE_THRESHOLD)
+            prefs.remove(PreferencesKeys.AUTO_FOCUS)
+            prefs.remove(PreferencesKeys.TEXT_SIZE)
+            prefs.remove(PreferencesKeys.DISPLAY_DURATION)
+            prefs.remove(PreferencesKeys.FLASH_ON_TRANSLATION)
+            prefs.remove(PreferencesKeys.VIBRATION)
+        }
+    }
+
+    private companion object {
+        fun normalizeAppLanguage(language: String?): String = when (language?.lowercase()) {
+            "en" -> "en"
+            else -> "zh"
+        }
     }
 }
 

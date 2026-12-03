@@ -82,6 +82,7 @@ class SentenceTranslationViewModel(application: Application) : AndroidViewModel(
 
     private data class SpeculativeOutcome(
         val utteranceId: Long,
+        val inputSize: Int,
         val recognition: LightweightTranslator.TranslationResult,
         val sentence: String?,
         val sentenceFailure: SentenceFailure?,
@@ -91,7 +92,7 @@ class SentenceTranslationViewModel(application: Application) : AndroidViewModel(
 
     private var speculativeUtteranceId: Long = -1L
     private var speculativeJob: Deferred<SpeculativeOutcome?>? = null
-    private var speculativeGeneration: Long = 0L
+    @Volatile private var speculativeGeneration: Long = 0L
 
     init {
         viewModelScope.launch {
@@ -167,7 +168,11 @@ class SentenceTranslationViewModel(application: Application) : AndroidViewModel(
                 var failure: SentenceFailure? = null
                 if (offline && recognition.text.isNotBlank()) {
                     try {
-                        sentence = localGenerator.generate(recognition.toSentenceRecognition(), previous)
+                        sentence = localGenerator.generateCancellable(
+                            recognition = recognition.toSentenceRecognition(),
+                            previousSentences = previous,
+                            shouldCancel = { gen != speculativeGeneration },
+                        )
                     } catch (error: SentenceTranslationException) {
                         failure = error.failure
                     } catch (error: CancellationException) {
@@ -180,6 +185,7 @@ class SentenceTranslationViewModel(application: Application) : AndroidViewModel(
                 if (gen != speculativeGeneration) return@async null
                 SpeculativeOutcome(
                     utteranceId = utteranceId,
+                    inputSize = input.size,
                     recognition = recognition,
                     sentence = sentence,
                     sentenceFailure = failure,
@@ -225,7 +231,12 @@ class SentenceTranslationViewModel(application: Application) : AndroidViewModel(
                 mutableSpeculativeDecoding.value = true
                 try {
                     val outcome = runCatching { job.await() }.getOrNull()
-                    if (outcome == null) {
+                    val extraFrames = if (outcome != null && fallbackInput != null) {
+                        (fallbackInput.size - outcome.inputSize) / VALUES_PER_HOLISTIC_FRAME
+                    } else {
+                        0
+                    }
+                    if (outcome == null || extraFrames > MAX_SPECULATIVE_TAIL_DRIFT_FRAMES) {
                         if (fallbackInput != null) recognize(fallbackInput)
                         return@launch
                     }
@@ -306,5 +317,7 @@ class SentenceTranslationViewModel(application: Application) : AndroidViewModel(
 
     private companion object {
         const val PERF_TAG = "SRTPerf"
+        const val VALUES_PER_HOLISTIC_FRAME = 3 * 77
+        const val MAX_SPECULATIVE_TAIL_DRIFT_FRAMES = 8
     }
 }

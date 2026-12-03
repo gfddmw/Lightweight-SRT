@@ -71,5 +71,17 @@ class CameraLiveTraceTest {
         assertEquals("submitted", events[7].asJsonObject.get("reason").asString)
         assertEquals("initialization", events[8].asJsonObject.get("stage").asString)
         assertEquals("GPU unavailable", events[8].asJsonObject.get("message").asString)
+        trace.close()
+    }
+
+    @Test
+    fun disabledTracePerformsNoDiskWrite() {
+        val output = File(Files.createTempDirectory("camera-live-trace-off").toFile(), "disabled.jsonl")
+        val trace = CameraLiveTrace(output, enabled = false)
+        trace.recordFrameAdmission(captureTimestampNs = 10L, slotDepth = 0)
+        trace.recordFrameSubmission(captureTimestampNs = 10L, frameIndex = 1L, slotDepth = 0)
+        trace.recordCompletion(frameIndex = 1L, inferenceMs = 20L)
+        trace.close()
+        assertEquals(false, output.exists())
     }
 }

@@ -37,10 +37,11 @@ internal data class CameraCanaryConfig(
     val idleFramesPerSecond: Double = DEFAULT_IDLE_FRAMES_PER_SECOND,
     val forceActive: Boolean = false,
     val delegate: CameraLandmarkerDelegate = CameraLandmarkerDelegate.GPU,
-    val includeImageCapture: Boolean = true,
+    val includeImageCapture: Boolean = false,
     val forceCamera30Fps: Boolean = false,
     val inputFormat: CameraInputFormat = CameraInputFormat.RGBA,
     val handDetectionConfidenceOverride: Float? = null,
+    val enableLiveTrace: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_ACTIVE_FRAMES_PER_SECOND = 15.0
@@ -52,10 +53,11 @@ internal data class CameraCanaryConfig(
             requested: Double?,
             forceActive: Boolean = false,
             requestedDelegate: String? = null,
-            includeImageCapture: Boolean = true,
+            includeImageCapture: Boolean = false,
             forceCamera30Fps: Boolean = false,
             requestedInputFormat: String? = null,
             requestedHandDetectionConfidence: Float? = null,
+            enableLiveTrace: Boolean = false,
         ): CameraCanaryConfig {
             val active = requested ?: DEFAULT_ACTIVE_FRAMES_PER_SECOND
             require(active in SUPPORTED_ACTIVE_FRAMES_PER_SECOND) {
@@ -74,6 +76,7 @@ internal data class CameraCanaryConfig(
                 forceCamera30Fps = forceCamera30Fps,
                 inputFormat = CameraInputFormat.fromLaunchName(requestedInputFormat),
                 handDetectionConfidenceOverride = requestedHandDetectionConfidence,
+                enableLiveTrace = enableLiveTrace,
             )
         }
 
@@ -81,10 +84,11 @@ internal data class CameraCanaryConfig(
             requested: Float?,
             forceActive: Boolean = false,
             requestedDelegate: String? = null,
-            includeImageCapture: Boolean = true,
+            includeImageCapture: Boolean = false,
             forceCamera30Fps: Boolean = false,
             requestedInputFormat: String? = null,
             requestedHandDetectionConfidence: Float? = null,
+            enableLiveTrace: Boolean = false,
         ): CameraCanaryConfig = fromRequestedFps(
             requested = requested?.toDouble(),
             forceActive = forceActive,
@@ -93,6 +97,7 @@ internal data class CameraCanaryConfig(
             forceCamera30Fps = forceCamera30Fps,
             requestedInputFormat = requestedInputFormat,
             requestedHandDetectionConfidence = requestedHandDetectionConfidence,
+            enableLiveTrace = enableLiveTrace,
         )
     }
 }

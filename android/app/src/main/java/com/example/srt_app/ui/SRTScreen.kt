@@ -49,6 +49,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -100,6 +102,17 @@ private val TrackingCyan = Color(0xFF5CC8FF)
 private val CompletedEmerald = Color(0xFF38D39F)
 private val FingertipIndices = setOf(4, 8, 12, 16, 20)
 
+data class SkeletonOverlayFrame(
+    val handLandmarks: List<List<NormalizedPoint>>? = null,
+    val inputWidth: Int = 0,
+    val inputHeight: Int = 0,
+    val rotationDegrees: Int = 0,
+    val cropLeft: Int = 0,
+    val cropTop: Int = 0,
+    val cropRight: Int = 0,
+    val cropBottom: Int = 0,
+)
+
 @Composable
 fun SRTScreen(
     translationResult: String,
@@ -117,6 +130,7 @@ fun SRTScreen(
     analysisCropTop: Int = 0,
     analysisCropRight: Int = 0,
     analysisCropBottom: Int = 0,
+    skeletonOverlayState: State<SkeletonOverlayFrame>? = null,
     isFrontCamera: Boolean = false,
     signLanguage: String = DEPLOYED_SIGN_LANGUAGE,
     outputLanguage: String = DEPLOYED_OUTPUT_LANGUAGE,
@@ -131,7 +145,12 @@ fun SRTScreen(
     isDecoding: Boolean = false,
     sentenceMode: SentenceGenerationMode = SentenceGenerationMode.Offline,
 ) {
-    val hasHand = handLandmarks?.isNotEmpty() == true
+    val hasHand by remember(skeletonOverlayState, handLandmarks) {
+        derivedStateOf {
+            val activeLandmarks = skeletonOverlayState?.value?.handLandmarks ?: handLandmarks
+            activeLandmarks?.isNotEmpty() == true
+        }
+    }
     val uiModel = translatorUiModel(
         hasHand = hasHand,
         translation = translationResult,
@@ -215,18 +234,25 @@ fun SRTScreen(
                 )
             }
 
-            if (showSkeleton && handLandmarks != null) {
-                SkeletonOverlay(
-                    handLandmarks = handLandmarks,
-                    inputWidth = analysisInputWidth,
-                    inputHeight = analysisInputHeight,
-                    rotationDegrees = analysisRotationDegrees,
-                    cropLeft = analysisCropLeft,
-                    cropTop = analysisCropTop,
-                    cropRight = analysisCropRight,
-                    cropBottom = analysisCropBottom,
-                    mirrorHorizontally = isFrontCamera,
-                )
+            if (showSkeleton) {
+                if (skeletonOverlayState != null) {
+                    SkeletonOverlay(
+                        frameProvider = { skeletonOverlayState.value },
+                        mirrorHorizontally = isFrontCamera,
+                    )
+                } else if (handLandmarks != null) {
+                    SkeletonOverlay(
+                        handLandmarks = handLandmarks,
+                        inputWidth = analysisInputWidth,
+                        inputHeight = analysisInputHeight,
+                        rotationDegrees = analysisRotationDegrees,
+                        cropLeft = analysisCropLeft,
+                        cropTop = analysisCropTop,
+                        cropRight = analysisCropRight,
+                        cropBottom = analysisCropBottom,
+                        mirrorHorizontally = isFrontCamera,
+                    )
+                }
             }
         }
 
@@ -812,6 +838,29 @@ fun CameraPreview(onStartCamera: (PreviewView) -> Unit) {
 
 @Composable
 fun SkeletonOverlay(
+    frameProvider: () -> SkeletonOverlayFrame,
+    mirrorHorizontally: Boolean,
+) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val frame = frameProvider()
+        val landmarks = frame.handLandmarks
+        if (landmarks.isNullOrEmpty()) return@Canvas
+        drawSkeletonLandmarks(
+            handLandmarks = landmarks,
+            inputWidth = frame.inputWidth,
+            inputHeight = frame.inputHeight,
+            rotationDegrees = frame.rotationDegrees,
+            cropLeft = frame.cropLeft,
+            cropTop = frame.cropTop,
+            cropRight = frame.cropRight,
+            cropBottom = frame.cropBottom,
+            mirrorHorizontally = mirrorHorizontally,
+        )
+    }
+}
+
+@Composable
+fun SkeletonOverlay(
     handLandmarks: List<List<NormalizedPoint>>,
     inputWidth: Int,
     inputHeight: Int,
@@ -823,6 +872,31 @@ fun SkeletonOverlay(
     mirrorHorizontally: Boolean,
 ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
+        drawSkeletonLandmarks(
+            handLandmarks = handLandmarks,
+            inputWidth = inputWidth,
+            inputHeight = inputHeight,
+            rotationDegrees = rotationDegrees,
+            cropLeft = cropLeft,
+            cropTop = cropTop,
+            cropRight = cropRight,
+            cropBottom = cropBottom,
+            mirrorHorizontally = mirrorHorizontally,
+        )
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSkeletonLandmarks(
+    handLandmarks: List<List<NormalizedPoint>>,
+    inputWidth: Int,
+    inputHeight: Int,
+    rotationDegrees: Int,
+    cropLeft: Int,
+    cropTop: Int,
+    cropRight: Int,
+    cropBottom: Int,
+    mirrorHorizontally: Boolean,
+) {
         val glowStroke = 6.5.dp.toPx()
         val lineStroke = 2.6.dp.toPx()
         val tipHaloRadius = 8.5.dp.toPx()
@@ -931,5 +1005,4 @@ fun SkeletonOverlay(
                 }
             }
         }
-    }
 }

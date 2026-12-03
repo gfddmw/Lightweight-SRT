@@ -2,6 +2,7 @@ package com.example.srt_app.utils
 
 import android.util.Log
 import com.google.gson.Gson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -11,16 +12,20 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
 /**
- * 阿里云专用网络客户端 - 强制日志监控版
+ * 阿里云专用网络客户端（安全日志与资源释放版）
  */
 class AliCloudClient(
     private var baseUrl: String = "https://526bf211ee5c45b6b67162a3782c157b-cn-hangzhou.alicloudapi.com",
-    private var accessToken: String = ""
+    @Volatile private var accessToken: String = ""
 ) {
     private val gson = Gson()
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     fun updateToken(token: String) {
@@ -34,52 +39,52 @@ class AliCloudClient(
         responseType: Class<T>
     ): T? = withContext(Dispatchers.IO) {
         val url = if (path.startsWith("http")) path else "$baseUrl$path"
-        
-        // 【核心监控】强制打印请求详情
-        Log.e("!!!_DEBUG_!!!", ">>> [NETWORK_START] $method to $url")
-        Log.e("!!!_DEBUG_!!!", ">>> [PAYLOAD] ${gson.toJson(body)}")
+        val normalizedMethod = method.uppercase()
 
         val requestBuilder = Request.Builder()
             .url(url)
-            .addHeader("Accept", "application/json") // 明确告诉网关我们需要 JSON
-            .addHeader("Content-Type", "application/json") 
+            .addHeader("Accept", "application/json")
             .apply {
-                if (accessToken.isNotEmpty()) {
-                    addHeader("Authorization", "Bearer $accessToken")
+                val token = accessToken
+                if (token.isNotEmpty()) {
+                    addHeader("Authorization", "Bearer $token")
                 }
             }
 
-        // 强制使用不含 charset 的原始 JSON 字符串
-        val jsonString = if (body != null) gson.toJson(body) else "{}"
-        val mediaType = "application/json".toMediaType()
-        val jsonBody = jsonString.toRequestBody(mediaType)
-
-        when (method.uppercase()) {
-            "POST" -> requestBuilder.post(jsonBody)
-            "PUT" -> requestBuilder.put(jsonBody)
-            "DELETE" -> requestBuilder.delete(jsonBody)
+        when (normalizedMethod) {
+            "POST", "PUT", "DELETE" -> {
+                val jsonString = if (body != null) gson.toJson(body) else "{}"
+                val jsonBody = jsonString.toRequestBody(JSON_MEDIA_TYPE)
+                requestBuilder.addHeader("Content-Type", "application/json")
+                when (normalizedMethod) {
+                    "POST" -> requestBuilder.post(jsonBody)
+                    "PUT" -> requestBuilder.put(jsonBody)
+                    else -> requestBuilder.delete(jsonBody)
+                }
+            }
             else -> requestBuilder.get()
         }
 
         return@withContext try {
-            val response = client.newCall(requestBuilder.build()).execute()
-            val responseBody = response.body?.string()
-
-            // 【核心监控】强制打印响应详情
-            Log.e("!!!_DEBUG_!!!", ">>> [NETWORK_RECEIVE] Code: ${response.code}")
-            Log.e("!!!_DEBUG_!!!", ">>> [RESPONSE_BODY] $responseBody")
-
-            if (response.isSuccessful && responseBody != null) {
-                gson.fromJson(responseBody, responseType)
-            } else {
-                Log.e("!!!_DEBUG_!!!", ">>> [NETWORK_ERROR] HTTP ${response.code}")
-                null
+            client.newCall(requestBuilder.build()).execute().use { response ->
+                val responseBody = response.body?.string()
+                if (response.isSuccessful && responseBody != null) {
+                    gson.fromJson(responseBody, responseType)
+                } else {
+                    Log.w(TAG, "HTTP request failed: method=$normalizedMethod code=${response.code}")
+                    null
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            // 【核心监控】强制打印异常详情
-            Log.e("!!!_DEBUG_!!!", ">>> [NETWORK_EXCEPTION] ${e.message}")
-            e.printStackTrace()
+            Log.w(TAG, "HTTP request exception: method=$normalizedMethod type=${e.javaClass.simpleName}")
             null
         }
+    }
+
+    private companion object {
+        const val TAG = "AliCloudClient"
+        val JSON_MEDIA_TYPE = "application/json".toMediaType()
     }
 }
