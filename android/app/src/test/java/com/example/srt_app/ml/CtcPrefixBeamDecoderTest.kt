@@ -73,7 +73,7 @@ class CtcPrefixBeamDecoderTest {
         for (t in 0 until steps) {
             val id = peaks[t % peaks.size]
             logits[t * classes + id] = 9.5f
-            if (t % 3 == 0) logits[t * classes + 77] = 7.2f
+            if (t % 3 == 0) logits[t * classes + 77] = 7.2f + 0.01f * (t / 3)
         }
 
         val fast = cslDecoder.decode(logits, steps, classes)

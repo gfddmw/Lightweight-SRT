@@ -1,19 +1,54 @@
 package com.example.srt_app.ml
 
+import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TranslatorAssetTest {
     @Test
     fun `translator uses the versioned CSL Daily holistic model`() {
-        assertEquals("csl_daily_holistic77_conformer3_v2.ptl", TRANSLATOR_MODEL_ASSET)
+        assertEquals("csl_daily_holistic77_conformer3_d7v2_fp16.onnx", OnnxCslDailyBackend.ONNX_MODEL_ASSET)
+        assertEquals(
+            "csl_daily_holistic77_conformer3_d7v2_fp16.onnx.manifest.json",
+            OnnxCslDailyBackend.ONNX_MANIFEST_ASSET,
+        )
         assertEquals(77, CSL_DAILY_POINT_COUNT)
         assertEquals(2005, CSL_DAILY_CLASS_COUNT)
         assertEquals(2004, CSL_DAILY_BLANK_ID)
-        assertEquals(1.8f, CSL_DAILY_DECODER_CONFIG.temperature, 0.0001f)
-        assertEquals(-0.30f, CSL_DAILY_DECODER_CONFIG.blankBias, 0.0001f)
-        assertEquals(10, CSL_DAILY_DECODER_CONFIG.beamWidth)
+        assertEquals(1.75f, CSL_DAILY_DECODER_CONFIG.temperature, 0.0001f)
+        assertEquals(-0.40f, CSL_DAILY_DECODER_CONFIG.blankBias, 0.0001f)
+        assertEquals(16, CSL_DAILY_DECODER_CONFIG.beamWidth)
         assertEquals(12, CSL_DAILY_DECODER_CONFIG.tokenTopK)
+        assertEquals(3, CSL_DAILY_DECODER_CONFIG.maxAlternatives)
+        assertEquals(16, CSL_DAILY_GLOSS_LM_MBR_CONFIG.nbestSize)
+        assertEquals(0.025, CSL_DAILY_GLOSS_LM_MBR_CONFIG.lmWeight, 1e-6)
+        assertEquals(0.10, CSL_DAILY_GLOSS_LM_MBR_CONFIG.wordBonus, 1e-6)
+        assertEquals(0.50, CSL_DAILY_GLOSS_LM_MBR_CONFIG.posteriorScale, 1e-6)
+    }
+
+    @Test
+    fun `parseDecoderConfig reads frozen calibration fields from ONNX manifest`() {
+        val obj = JsonParser.parseString(
+            """
+            {
+              "decoder": {
+                "blank_id": 2004,
+                "token_min_id": 4,
+                "token_max_id": 2003,
+                "temperature": 1.75,
+                "blank_bias": -0.4,
+                "beam_width": 16,
+                "token_top_k": 12
+              }
+            }
+            """.trimIndent(),
+        ).asJsonObject
+        val cfg = OnnxCslDailyBackend.parseDecoderConfig(obj)
+        assertEquals(1.75f, cfg.temperature, 1e-5f)
+        assertEquals(-0.40f, cfg.blankBias, 1e-5f)
+        assertEquals(16, cfg.beamWidth)
+        assertEquals(12, cfg.tokenTopK)
+        assertEquals(CSL_DAILY_DECODER_CONFIG, OnnxCslDailyBackend.parseDecoderConfig(null))
     }
 
     @Test
@@ -34,9 +69,8 @@ class TranslatorAssetTest {
     }
 
     @Test
-    fun `deployment manifest runtime must match the bundled Lite runtime`() {
-        assertEquals(null, torchLiteRuntimeCompatibilityError("1.13.1"))
-        val error = requireNotNull(torchLiteRuntimeCompatibilityError("2.7.1+cu118"))
-        assertEquals(true, error.contains("Re-export"))
+    fun `pocket gloss LM asset names match exported ONNX manifest`() {
+        assertEquals("gloss_lm_fp16.onnx", OnnxNeuralGlossLmBackend.ONNX_GLOSS_LM_ASSET)
+        assertEquals("gloss_lm_onnx_manifest.json", OnnxNeuralGlossLmBackend.ONNX_GLOSS_LM_MANIFEST_ASSET)
     }
 }

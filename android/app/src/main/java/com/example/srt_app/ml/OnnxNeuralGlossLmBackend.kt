@@ -301,6 +301,16 @@ internal class OnnxNeuralGlossLmBackend(
 
     fun rescore(
         decodeResult: CtcDecodeResult,
+        config: GlossLmMbrConfig = CSL_DAILY_GLOSS_LM_MBR_CONFIG,
+    ): CtcDecodeResult = rescore(
+        decodeResult = decodeResult,
+        lmWeight = config.lmWeight,
+        wordBonus = config.wordBonus,
+        posteriorScale = config.posteriorScale,
+    )
+
+    fun rescore(
+        decodeResult: CtcDecodeResult,
         lmWeight: Double = 0.15,
         wordBonus: Double = 0.0,
         posteriorScale: Double = 0.5,

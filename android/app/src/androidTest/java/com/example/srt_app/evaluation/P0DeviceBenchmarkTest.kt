@@ -8,7 +8,6 @@ import com.example.srt_app.ml.CSL_DAILY_CLASS_COUNT
 import com.example.srt_app.ml.CSL_DAILY_POINT_COUNT
 import com.example.srt_app.ml.ChineseT5Tokenizer
 import com.example.srt_app.ml.CriticalSentenceGuard
-import com.example.srt_app.ml.CslDailyDeploymentManifest
 import com.example.srt_app.ml.CtcPrefixBeamDecoder
 import com.example.srt_app.ml.LightweightTranslator
 import com.example.srt_app.ml.LocalSentenceGenerator
@@ -17,7 +16,6 @@ import com.example.srt_app.ml.OnnxLocalSentenceBackend
 import com.example.srt_app.ml.OnnxQwenSentenceBackend
 import com.example.srt_app.ml.SentenceRecognition
 import com.example.srt_app.ml.SentenceTranslationException
-import com.example.srt_app.ml.TRANSLATOR_MODEL_ASSET
 import com.example.srt_app.ml.evaluation.HolisticFeatureFile
 import com.example.srt_app.ml.recommendedTorchThreads
 import com.google.gson.GsonBuilder
@@ -49,14 +47,19 @@ class P0DeviceBenchmarkTest {
     @Test
     fun benchmarkD5RecognizerOnDevice() {
         val target = InstrumentationRegistry.getInstrumentation().targetContext
-        val manifest = CslDailyDeploymentManifest.load(target)
-        val (modelFile, copyMs) = copyAsset(TRANSLATOR_MODEL_ASSET, "p0_d5.ptl")
+        val legacyAsset = "csl_daily_holistic77_conformer3_v2.ptl"
+        val legacySha = runCatching {
+            target.assets.open("$legacyAsset.manifest.json").bufferedReader(Charsets.UTF_8).use {
+                JsonParser.parseReader(it).asJsonObject.get("output_sha256")?.asString
+            }
+        }.getOrNull()
+        val (modelFile, copyMs) = copyAsset(legacyAsset, "p0_d5.ptl")
         val decoder = CtcPrefixBeamDecoder()
         try {
             val tLoad0 = SystemClock.elapsedRealtime()
             val module = LiteModuleLoader.load(modelFile.absolutePath)
             val loadMs = SystemClock.elapsedRealtime() - tLoad0
-            Log.i(TAG, "D5_INIT asset=${TRANSLATOR_MODEL_ASSET} sha=${manifest.modelSha256?.take(12)} copy_ms=$copyMs load_ms=$loadMs")
+            Log.i(TAG, "D5_INIT asset=$legacyAsset sha=${legacySha?.take(12)} copy_ms=$copyMs load_ms=$loadMs")
             try {
                 for (threads in listOf(1, 2, 4, 5)) {
                     PyTorchAndroid.setNumThreads(threads)
