@@ -1,120 +1,103 @@
 # -*- coding: utf-8 -*-
-import json
 import logging
-import base64
-from tablestore import *
+import os
+from tablestore import Direction, INF_MAX, INF_MIN, OTSClient, Row
+
+from auth_security import (
+    build_json_response,
+    hash_password,
+    issue_jwt,
+    parse_event_payload,
+    parse_json_body,
+    verify_password,
+)
 
 # --- 配置区 ---
-OTS_ENDPOINT = 'https://srt.cn-hangzhou.ots.aliyuncs.com'
-OTS_INSTANCE = 'srt'
-MAIN_TABLE = 'user_profiles'  # 主表名
-INDEX_NAME = 'email'          # 二级索引名
+OTS_ENDPOINT = os.environ.get("OTS_ENDPOINT", "https://srt.cn-hangzhou.ots.aliyuncs.com")
+OTS_INSTANCE = os.environ.get("OTS_INSTANCE", "srt")
+MAIN_TABLE = os.environ.get("OTS_MAIN_TABLE", "user_profiles")
+INDEX_NAME = os.environ.get("OTS_EMAIL_INDEX", "email")
+
 
 def handler(event, context):
     logger = logging.getLogger()
     try:
-        # 1. 解析 API 网关触发的 event 数据
-        if isinstance(event, dict):
-            payload = event
-        else:
-            payload = json.loads(event.decode('utf-8'))
+        payload = parse_event_payload(event)
+        params = parse_json_body(payload)
 
-        body_data = payload.get('body', '')
-        if payload.get('isBase64Encoded', False):
-            body_data = base64.b64decode(body_data).decode('utf-8')
-
-        params = json.loads(body_data) if isinstance(body_data, str) else body_data
-
-        username_input = params.get('username')
-        password_input = params.get('password')
+        username_input = str(params.get("username") or "").strip()
+        password_input = str(params.get("password") or "")
 
         if not username_input or not password_input:
-            return {'statusCode': 400, 'body': json.dumps({'error': '用户名或密码不能为空'})}
+            return build_json_response(400, {"error": "用户名或密码不能为空"})
 
-        # 2. 初始化 OTS 客户端
         creds = context.credentials
-        client = OTSClient(OTS_ENDPOINT, creds.access_key_id, creds.access_key_secret,
-                           OTS_INSTANCE, sts_token=creds.security_token)
+        client = OTSClient(
+            OTS_ENDPOINT,
+            creds.access_key_id,
+            creds.access_key_secret,
+            OTS_INSTANCE,
+            sts_token=creds.security_token,
+        )
 
         target_row = None
 
-        # 3. 执行查询逻辑
-        if "@" in str(username_input):
-            # --- 解决报错的核心：使用 get_range 查询索引表 ---
-            # 索引表主键结构为：[email (索引键), username (原表主键)]
-            # 因为我们不知道 username，所以查询 (email, 最小值) 到 (email, 最大值) 之间的行
-            logger.info(f"Using GSI Range Query for email: {username_input}")
-
-            inclusive_start_pk = [('email', str(username_input)), ('username', INF_MIN)]
-            exclusive_end_pk = [('email', str(username_input)), ('username', INF_MAX)]
-
-            # 执行范围查询
-            consumed, next_start_pk, row_list, request_id = client.get_range(
+        if "@" in username_input:
+            normalized_email = username_input.lower()
+            inclusive_start_pk = [("email", normalized_email), ("username", INF_MIN)]
+            exclusive_end_pk = [("email", normalized_email), ("username", INF_MAX)]
+            _, _, row_list, _ = client.get_range(
                 INDEX_NAME,
                 Direction.FORWARD,
                 inclusive_start_pk,
                 exclusive_end_pk,
-                columns_to_get=['password'],
-                limit=1
+                columns_to_get=["password"],
+                limit=1,
             )
             if row_list:
                 target_row = row_list[0]
         else:
-            # 使用主表主键点查询
-            logger.info(f"Using Main Table Query for username: {username_input}")
-            primary_key = [('username', str(username_input))]
-            _, target_row, _ = client.get_row(MAIN_TABLE, primary_key, columns_to_get=['password'])
+            primary_key = [("username", username_input)]
+            _, target_row, _ = client.get_row(MAIN_TABLE, primary_key, columns_to_get=["password", "email"])
 
-        # 4. 结果校验
-        if target_row:
-            # 从 attribute_columns 中提取密码
-            db_pwd = None
-            for col in target_row.attribute_columns:
-                if col[0] == 'password':
-                    db_pwd = col[1]
-                    break
+        if not target_row:
+            return build_json_response(401, {"error": "用户名或密码错误"})
 
-            if db_pwd and str(db_pwd) == str(password_input):
-                # 提取 username 和 email
-                res_username = ""
-                res_email = ""
-                
-                for pk in target_row.primary_key:
-                    if pk[0] == 'username':
-                        res_username = pk[1]
-                    elif pk[0] == 'email':
-                        res_email = pk[1]
-                
-                # 容错处理
-                if not res_email and "@" in str(username_input):
-                    res_email = username_input
-                if not res_username and "@" not in str(username_input):
-                    res_username = username_input
+        attrs = {col[0]: col[1] for col in target_row.attribute_columns}
+        db_pwd = attrs.get("password")
+        valid, needs_rehash = verify_password(password_input, str(db_pwd or ""))
+        if not valid:
+            return build_json_response(401, {"error": "用户名或密码错误"})
 
-                # 构造符合 Android AuthData 结构的返回
-                auth_data = {
-                    "user": {
-                        "id": 0,
-                        "username": res_username,
-                        "email": res_email,
-                        "password": "" 
-                    },
-                    "access_token": "mock_access_token_" + res_username,
-                    "refresh_token": "mock_refresh_token_" + res_username
-                }
+        pk_map = {pk[0]: pk[1] for pk in target_row.primary_key}
+        res_username = str(pk_map.get("username") or ("" if "@" in username_input else username_input))
+        res_email = str(pk_map.get("email") or attrs.get("email") or (username_input.lower() if "@" in username_input else ""))
 
-                return {
-                    'statusCode': 200,
-                    'headers': {'Content-Type': 'application/json'},
-                    'body': json.dumps(auth_data)
-                }
-            return {'statusCode': 401, 'body': json.dumps({'error': '密码错误'})}
+        if needs_rehash and res_username:
+            try:
+                new_hash = hash_password(password_input)
+                client.update_row(
+                    MAIN_TABLE,
+                    Row([("username", res_username)], {"PUT": [("password", new_hash)]}),
+                    None,
+                )
+            except Exception:
+                logger.warning("Failed to upgrade password hash for user")
 
-        return {'statusCode': 404, 'body': json.dumps({'error': '用户不存在'})}
-
-    except Exception as e:
-        logger.error(f"Error occurred: {str(e)}")
-        return {
-            'statusCode': 500,
-            'body': json.dumps({'error': 'Internal Server Error', 'detail': str(e)})
+        auth_data = {
+            "user": {
+                "id": 0,
+                "username": res_username,
+                "email": res_email,
+                "password": "",
+            },
+            "access_token": issue_jwt(res_username, token_type="access"),
+            "refresh_token": issue_jwt(res_username, token_type="refresh"),
         }
+        return build_json_response(200, auth_data)
+
+    except ValueError as exc:
+        return build_json_response(400, {"error": str(exc)})
+    except Exception:
+        logger.exception("Login handler failed")
+        return build_json_response(500, {"error": "Internal Server Error"})

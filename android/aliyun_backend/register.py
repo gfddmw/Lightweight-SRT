@@ -1,63 +1,100 @@
 # -*- coding: utf-8 -*-
-import json
+from datetime import datetime, timezone
 import logging
-from tablestore import *
+import os
+from tablestore import (
+    Condition,
+    Direction,
+    INF_MAX,
+    INF_MIN,
+    OTSClient,
+    OTSClientError,
+    Row,
+    RowExistenceExpectation,
+)
 
-# 已根据您的截图自动填入真实信息
-OTS_ENDPOINT = 'https://srt.cn-hangzhou.ots.aliyuncs.com'
-OTS_INSTANCE = 'srt'
+from auth_security import (
+    build_json_response,
+    hash_password,
+    issue_jwt,
+    parse_event_payload,
+    parse_json_body,
+    validate_email,
+    validate_username,
+)
+
+OTS_ENDPOINT = os.environ.get("OTS_ENDPOINT", "https://srt.cn-hangzhou.ots.aliyuncs.com")
+OTS_INSTANCE = os.environ.get("OTS_INSTANCE", "srt")
+MAIN_TABLE = os.environ.get("OTS_MAIN_TABLE", "user_profiles")
+INDEX_NAME = os.environ.get("OTS_EMAIL_INDEX", "email")
+
 
 def handler(event, context):
     logger = logging.getLogger()
     try:
-        # 解析参数 (处理网关包裹)
-        data = json.loads(event.decode('utf-8'))
-        body = json.loads(data.get('body', '{}')) if 'body' in data else data
+        payload = parse_event_payload(event)
+        body = parse_json_body(payload)
 
-        username = body.get('username')
-        password = body.get('password')
-        email = body.get('email', '')
+        username = validate_username(body.get("username"))
+        raw_password = str(body.get("password") or "")
+        email = validate_email(body.get("email")) if body.get("email") else ""
+        password_hash = hash_password(raw_password)
 
-        if not username or not password:
-            return {'statusCode': 400, 'body': json.dumps({'error': '必填项缺失'})}
-
-        # 写入 Tablestore
         creds = context.credentials
-        client = OTSClient(OTS_ENDPOINT, creds.access_key_id, creds.access_key_secret, OTS_INSTANCE, sts_token=creds.security_token)
+        client = OTSClient(
+            OTS_ENDPOINT,
+            creds.access_key_id,
+            creds.access_key_secret,
+            OTS_INSTANCE,
+            sts_token=creds.security_token,
+        )
 
-        primary_key = [('username', str(username))]
+        # Prevent duplicate email bindings across accounts when email is provided.
+        if email:
+            _, _, existing_email_rows, _ = client.get_range(
+                INDEX_NAME,
+                Direction.FORWARD,
+                [("email", email), ("username", INF_MIN)],
+                [("email", email), ("username", INF_MAX)],
+                limit=1,
+            )
+            if existing_email_rows:
+                return build_json_response(409, {"error": "该邮箱已被注册"})
+
+        primary_key = [("username", username)]
+        created_at = datetime.now(timezone.utc).isoformat()
         attribute_columns = [
-            ('password', str(password)),
-            ('email', str(email)),
-            ('nickname', str(username)),
-            ('created_at', '2026-04-15')
+            ("password", password_hash),
+            ("email", email),
+            ("nickname", username),
+            ("created_at", created_at),
         ]
 
-        # Condition: EXPECT_NOT_EXIST 确保用户名不重复
-        client.put_row('user_profiles', Row(primary_key, attribute_columns), Condition(RowExistenceExpectation.EXPECT_NOT_EXIST))
+        client.put_row(
+            MAIN_TABLE,
+            Row(primary_key, attribute_columns),
+            Condition(RowExistenceExpectation.EXPECT_NOT_EXIST),
+        )
 
-        # 构造符合 Android AuthData 结构的返回
         auth_data = {
             "user": {
                 "id": 0,
-                "username": str(username),
-                "email": str(email),
-                "password": "" 
+                "username": username,
+                "email": email,
+                "password": "",
             },
-            "access_token": "mock_access_token_" + str(username),
-            "refresh_token": "mock_refresh_token_" + str(username)
+            "access_token": issue_jwt(username, token_type="access"),
+            "refresh_token": issue_jwt(username, token_type="refresh"),
         }
+        return build_json_response(200, auth_data)
 
-        return {
-            'statusCode': 200,
-            'headers': {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
-            'body': json.dumps(auth_data)
-        }
-
-    except OTSClientError as e:
-        if "Condition check failed" in str(e):
-            return {'statusCode': 409, 'body': json.dumps({'error': '用户名已存在'})}
-        return {'statusCode': 500, 'body': json.dumps({'error': '数据库写入失败', 'detail': str(e)})}
-
-    except Exception as e:
-        return {'statusCode': 500, 'body': json.dumps({'error': str(e)})}
+    except ValueError as exc:
+        return build_json_response(400, {"error": str(exc)})
+    except OTSClientError as exc:
+        if "Condition check failed" in str(exc):
+            return build_json_response(409, {"error": "用户名已存在"})
+        logger.exception("Tablestore write failed during registration")
+        return build_json_response(500, {"error": "数据库写入失败"})
+    except Exception:
+        logger.exception("Register handler failed")
+        return build_json_response(500, {"error": "Internal Server Error"})

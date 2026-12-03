@@ -1,88 +1,84 @@
 # -*- coding: utf-8 -*-
-import json
 import logging
-import base64
-from tablestore import *
+import os
+from tablestore import Condition, OTSClient, OTSClientError, Row, RowExistenceExpectation
+
+from auth_security import (
+    authenticate_request,
+    build_json_response,
+    parse_event_payload,
+    parse_json_body,
+    validate_avatar_url,
+)
 
 # --- 配置区 ---
-OTS_ENDPOINT = 'https://srt.cn-hangzhou.ots.aliyuncs.com'
-OTS_INSTANCE = 'srt'
-MAIN_TABLE = 'user_profiles'
+OTS_ENDPOINT = os.environ.get("OTS_ENDPOINT", "https://srt.cn-hangzhou.ots.aliyuncs.com")
+OTS_INSTANCE = os.environ.get("OTS_INSTANCE", "srt")
+MAIN_TABLE = os.environ.get("OTS_MAIN_TABLE", "user_profiles")
 
-def build_response(status_code, body_dict):
-    return {
-        "statusCode": int(status_code),
-        "headers": {
-            "Content-Type": "application/json",
-            "Access-Control-Allow-Origin": "*"
-        },
-        "body": json.dumps(body_dict)
-    }
+MAX_NICKNAME_LEN = 32
+MAX_DESCRIPTION_LEN = 200
+
 
 def handler(event, context):
     logger = logging.getLogger()
-    # 增加日志输出，确保一旦进入函数就能看到
-    logger.info(f"Update Profile Triggered. Event: {str(event)[:500]}")
-    
     try:
-        if isinstance(event, dict):
-            payload = event
-        else:
-            payload = json.loads(event.decode('utf-8'))
+        payload = parse_event_payload(event)
+        authenticated_username = authenticate_request(payload)
+        params = parse_json_body(payload)
 
-        # 1. 尝试从各种地方抓取参数
-        # 尝试 Query 参数 (网关可能强制要求的)
-        q_params = payload.get('queryParameters') or payload.get('queryStringParameters') or {}
-        
-        # 尝试 Body (POST 正常存放处)
-        body_raw = payload.get('body', '')
-        if payload.get('isBase64Encoded', False):
-            try:
-                body_raw = base64.b64decode(body_raw).decode('utf-8')
-            except: pass
-            
-        b_params = {}
-        if body_raw:
-            try:
-                b_params = json.loads(body_raw)
-            except: pass
+        q_params = payload.get("queryParameters") or payload.get("queryStringParameters") or {}
+        requested_username = params.get("username") or q_params.get("username")
+        if requested_username and str(requested_username) != authenticated_username:
+            return build_json_response(403, {"error": "Forbidden"})
 
-        # 综合获取所有可能的参数来源
-        # 优先级：Body > Query > Root
-        params = {}
-        params.update(q_params)
-        if isinstance(b_params, dict): params.update(b_params)
-        if isinstance(payload, dict):
-            for k, v in payload.items():
-                if k not in ['body', 'queryParameters', 'queryStringParameters']:
-                    params[k] = v
+        nickname = params.get("nickname")
+        description = params.get("description")
+        avatar_url = params.get("avatarUrl") or params.get("avatar_url")
 
-        username = params.get('username')
-        nickname = params.get('nickname')
-        description = params.get('description')
-        avatar_url = params.get('avatarUrl') or params.get('avatar_url')
-
-        if not username:
-            return build_response(400, {'error': 'username missing', 'debug_keys': list(params.keys())})
-
-        # 2. 初始化 OTS
-        creds = context.credentials
-        client = OTSClient(OTS_ENDPOINT, creds.access_key_id, creds.access_key_secret,
-                           OTS_INSTANCE, sts_token=creds.security_token)
-
-        # 3. 执行更新
-        primary_key = [('username', str(username))]
         attributes = []
-        if nickname is not None: attributes.append(('nickname', str(nickname)))
-        if description is not None: attributes.append(('description', str(description)))
-        if avatar_url: attributes.append(('avatar_url', str(avatar_url)))
+        if nickname is not None:
+            cleaned_nickname = str(nickname).strip()
+            if not cleaned_nickname or len(cleaned_nickname) > MAX_NICKNAME_LEN:
+                return build_json_response(400, {"error": "昵称长度需在 1 到 32 个字符之间"})
+            attributes.append(("nickname", cleaned_nickname))
+        if description is not None:
+            cleaned_description = str(description).strip()
+            if len(cleaned_description) > MAX_DESCRIPTION_LEN:
+                return build_json_response(400, {"error": "个人简介长度不能超过 200 个字符"})
+            attributes.append(("description", cleaned_description))
+        if avatar_url is not None and avatar_url != "":
+            attributes.append(("avatar_url", validate_avatar_url(avatar_url)))
 
-        if attributes:
-            client.update_row(MAIN_TABLE, Row(primary_key, {'PUT': attributes}), None)
-            return build_response(200, {'status': 'success', 'message': 'Profile updated'})
-        else:
-            return build_response(200, {'status': 'success', 'message': 'nothing to update'})
+        if not attributes:
+            return build_json_response(200, {"status": "success", "message": "nothing to update"})
 
-    except Exception as e:
-        logger.error(f"Internal Error: {str(e)}")
-        return build_response(500, {'error': str(e)})
+        creds = context.credentials
+        client = OTSClient(
+            OTS_ENDPOINT,
+            creds.access_key_id,
+            creds.access_key_secret,
+            OTS_INSTANCE,
+            sts_token=creds.security_token,
+        )
+
+        primary_key = [("username", authenticated_username)]
+        client.update_row(
+            MAIN_TABLE,
+            Row(primary_key, {"PUT": attributes}),
+            Condition(RowExistenceExpectation.EXPECT_EXIST),
+        )
+        return build_json_response(200, {"status": "success", "message": "Profile updated"})
+
+    except PermissionError:
+        return build_json_response(401, {"error": "Unauthorized"})
+    except ValueError as exc:
+        return build_json_response(400, {"error": str(exc)})
+    except OTSClientError as exc:
+        if "Condition check failed" in str(exc):
+            return build_json_response(404, {"error": "User not found"})
+        logger.exception("Tablestore update failed")
+        return build_json_response(500, {"error": "Internal Server Error"})
+    except Exception:
+        logger.exception("Update profile handler failed")
+        return build_json_response(500, {"error": "Internal Server Error"})
