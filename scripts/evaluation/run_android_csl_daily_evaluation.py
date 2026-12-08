@@ -177,6 +177,29 @@ def _dependency_version(build_script: str, coordinate: str) -> str:
     return match.group(1)
 
 
+def _resolve_bundled_acoustic_model(assets: Path) -> Path:
+    legacy_ptl = assets / DEPLOY_CONTRACT.output_path.name
+    if legacy_ptl.is_file():
+        return legacy_ptl
+    preferred_onnx = assets / "csl_daily_holistic77_conformer3_d7v2_int8_qdq.onnx"
+    if preferred_onnx.is_file():
+        return preferred_onnx
+    onnx_candidates = sorted(assets.glob("csl_daily_*.onnx"))
+    if onnx_candidates:
+        return onnx_candidates[0]
+    raise FileNotFoundError(
+        f"no bundled CSL-Daily acoustic model found in {assets} "
+        f"(checked {legacy_ptl.name} and csl_daily_*.onnx)"
+    )
+
+
+def _optional_dependency_version(build_script: str, coordinate: str) -> str | None:
+    try:
+        return _dependency_version(build_script, coordinate)
+    except ValueError:
+        return None
+
+
 def build_android_run_contract(
     *,
     project_root: Path,
@@ -196,6 +219,7 @@ def build_android_run_contract(
     """Fingerprint the exact Android artifacts and every evaluation policy knob."""
     root = Path(project_root)
     assets = root / "android" / "app" / "src" / "main" / "assets"
+    bundled_model = _resolve_bundled_acoustic_model(assets)
     build_script = (root / "android" / "app" / "build.gradle.kts").read_text(
         encoding="utf-8"
     )
@@ -235,17 +259,27 @@ def build_android_run_contract(
         if version_match is not None
         else _dependency_version(build_script, "com.google.mediapipe:tasks-vision")
     )
+    onnxruntime_version = _optional_dependency_version(
+        build_script, "com.microsoft.onnxruntime:onnxruntime-android"
+    )
     contract: dict[str, object] = {
         "schema_version": RUN_CONTRACT_SCHEMA_VERSION,
         "front_end": front_end,
         "apk_sha256": file_sha256(apk),
-        "ptl_sha256": file_sha256(
-            assets / DEPLOY_CONTRACT.output_path.name
-        ),
+        "model_asset": bundled_model.name,
+        "ptl_sha256": file_sha256(bundled_model),
         "vocab_sha256": file_sha256(assets / "csl_daily_gloss_vocab.txt"),
         "mediapipe_version": mediapipe_version,
-        "pytorch_lite_version": _dependency_version(
-            build_script, "org.pytorch:pytorch_android_lite"
+        "pytorch_lite_version": (
+            _optional_dependency_version(
+                build_script, "org.pytorch:pytorch_android_lite"
+            )
+            or "removed"
+        ),
+        **(
+            {"onnxruntime_version": onnxruntime_version}
+            if onnxruntime_version is not None
+            else {}
         ),
         "decoder_temperature": DEPLOY_CONTRACT.temperature,
         "decoder_blank_bias": DEPLOY_CONTRACT.blank_bias,

@@ -91,39 +91,51 @@ internal class CslDailyVideoPipeline(
         frontEnd = frontEnd,
         handConfidence = handPresenceConfidence,
     )
-    private val hands = integratedLandmarker?.let { null } ?: HandLandmarker.createFromOptions(
-        context,
-        HandLandmarker.HandLandmarkerOptions.builder()
-            .setBaseOptions(baseOptions(HAND_TASK))
-            .setRunningMode(RunningMode.VIDEO)
-            .setNumHands(2)
-            .setMinHandDetectionConfidence(handDetectionConfidence)
-            .setMinHandPresenceConfidence(handPresenceConfidence)
-            .setMinTrackingConfidence(handTrackingConfidence)
-            .build(),
-    )
-    private val pose = integratedLandmarker?.let { null } ?: PoseLandmarker.createFromOptions(
-        context,
-        PoseLandmarker.PoseLandmarkerOptions.builder()
-            .setBaseOptions(baseOptions(POSE_TASK))
-            .setRunningMode(RunningMode.VIDEO)
-            .setNumPoses(1)
-            .setMinPoseDetectionConfidence(AUXILIARY_DETECTION_CONFIDENCE)
-            .setMinPosePresenceConfidence(AUXILIARY_DETECTION_CONFIDENCE)
-            .setMinTrackingConfidence(AUXILIARY_DETECTION_CONFIDENCE)
-            .build(),
-    )
-    private val face = integratedLandmarker?.let { null } ?: FaceLandmarker.createFromOptions(
-        context,
-        FaceLandmarker.FaceLandmarkerOptions.builder()
-            .setBaseOptions(baseOptions(FACE_TASK))
-            .setRunningMode(RunningMode.VIDEO)
-            .setNumFaces(1)
-            .setMinFaceDetectionConfidence(AUXILIARY_DETECTION_CONFIDENCE)
-            .setMinFacePresenceConfidence(AUXILIARY_DETECTION_CONFIDENCE)
-            .setMinTrackingConfidence(AUXILIARY_DETECTION_CONFIDENCE)
-            .build(),
-    )
+    private val hands = if (integratedLandmarker != null) {
+        null
+    } else {
+        HandLandmarker.createFromOptions(
+            context,
+            HandLandmarker.HandLandmarkerOptions.builder()
+                .setBaseOptions(baseOptions(HAND_TASK))
+                .setRunningMode(RunningMode.VIDEO)
+                .setNumHands(2)
+                .setMinHandDetectionConfidence(handDetectionConfidence)
+                .setMinHandPresenceConfidence(handPresenceConfidence)
+                .setMinTrackingConfidence(handTrackingConfidence)
+                .build(),
+        )
+    }
+    private val pose = if (integratedLandmarker != null) {
+        null
+    } else {
+        PoseLandmarker.createFromOptions(
+            context,
+            PoseLandmarker.PoseLandmarkerOptions.builder()
+                .setBaseOptions(baseOptions(POSE_TASK))
+                .setRunningMode(RunningMode.VIDEO)
+                .setNumPoses(1)
+                .setMinPoseDetectionConfidence(AUXILIARY_DETECTION_CONFIDENCE)
+                .setMinPosePresenceConfidence(AUXILIARY_DETECTION_CONFIDENCE)
+                .setMinTrackingConfidence(AUXILIARY_DETECTION_CONFIDENCE)
+                .build(),
+        )
+    }
+    private val face = if (integratedLandmarker != null) {
+        null
+    } else {
+        FaceLandmarker.createFromOptions(
+            context,
+            FaceLandmarker.FaceLandmarkerOptions.builder()
+                .setBaseOptions(baseOptions(FACE_TASK))
+                .setRunningMode(RunningMode.VIDEO)
+                .setNumFaces(1)
+                .setMinFaceDetectionConfidence(AUXILIARY_DETECTION_CONFIDENCE)
+                .setMinFacePresenceConfidence(AUXILIARY_DETECTION_CONFIDENCE)
+                .setMinTrackingConfidence(AUXILIARY_DETECTION_CONFIDENCE)
+                .build(),
+        )
+    }
     private var nextMediaPipeTimestampMs = 0L
 
     fun process(video: File): VideoPipelineResult {

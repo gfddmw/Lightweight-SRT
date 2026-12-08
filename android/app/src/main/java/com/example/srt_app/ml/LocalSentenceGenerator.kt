@@ -5,14 +5,13 @@ import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 
-/** Trained gloss-to-Chinese model (Qwen2.5-0.5B ONNX INT4 -> T5 ONNX INT8). Never falls back to a network service. */
+/** Trained gloss-to-Chinese model (T5 ONNX INT8). Never falls back to a network service. */
 class LocalSentenceGenerator(
     context: Context,
     @Suppress("UNUSED_PARAMETER") private val preferOnnxRuntime: Boolean = true,
 ) : SentenceGenerator, AutoCloseable {
     private val application = context.applicationContext
     private val executor = InferenceExecutor("SRT-Sentence")
-    @Volatile private var qwenBackend: OnnxQwenSentenceBackend? = null
     @Volatile private var onnxBackend: OnnxLocalSentenceBackend? = null
     private var chineseTokenizer: ChineseT5Tokenizer? = null
     private var useAlternatives = false
@@ -26,7 +25,7 @@ class LocalSentenceGenerator(
     suspend fun warmup(): Boolean = runCatching {
         executor.execute {
             if (!closed) initialize()
-            qwenBackend != null || onnxBackend != null
+            onnxBackend != null
         }
     }.getOrElse { error ->
         if (!closed) Log.w(TAG, "Local sentence model warmup failed", error)
@@ -35,21 +34,9 @@ class LocalSentenceGenerator(
 
     private fun initialize() {
         check(!closed)
-        if (qwenBackend != null || onnxBackend != null) return
+        if (onnxBackend != null) return
         val startedAt = SystemClock.elapsedRealtime()
         try {
-            if (OnnxQwenSentenceBackend.isAvailable(application)) {
-                val threads = recommendedTorchThreads(Runtime.getRuntime().availableProcessors())
-                val loaded = OnnxQwenSentenceBackend.load(application, threads)
-                qwenBackend = loaded
-                useAlternatives = false
-                Log.i(
-                    PERF_TAG,
-                    "sentence_init runtime=onnx_qwen25_int4 total_ms=${SystemClock.elapsedRealtime() - startedAt} " +
-                        "threads=$threads",
-                )
-                return
-            }
             if (OnnxLocalSentenceBackend.isAvailable(application)) {
                 val threads = recommendedTorchThreads(Runtime.getRuntime().availableProcessors())
                 val loaded = OnnxLocalSentenceBackend.load(application, threads)
@@ -98,38 +85,6 @@ class LocalSentenceGenerator(
                 }
             }
         }
-        val activeQwen = qwenBackend
-        if (activeQwen != null) {
-            try {
-                val res = activeQwen.generateSentence(recognition.gloss)
-                val sentence = res.text
-                require(sentence.isNotBlank() && sentence.any { it in '\u3400'..'\u9fff' })
-                when (CriticalSentenceGuard.validate(
-                    recognition.gloss,
-                    sentence,
-                    recognition.alternatives.map { it.gloss to it.relativeWeight },
-                )) {
-                    CriticalGuardFailure.AmbiguousRecognition -> throw SentenceTranslationException(SentenceFailure.AmbiguousRecognition)
-                    CriticalGuardFailure.ChangedCriticalMeaning -> throw SentenceTranslationException(SentenceFailure.UnsafeTranslation)
-                    null -> {
-                        if (cacheKey != null) sentenceCache[cacheKey] = sentence
-                        Log.i(
-                            PERF_TAG,
-                            "sentence_gen mode=offline runtime=onnx_qwen25_int4 total_ms=${SystemClock.elapsedRealtime() - startedAt} " +
-                                "prefill_ms=${res.prefillMs} decode_ms=${res.decodeMs} " +
-                                "src_tokens=${res.promptTokens} out_tokens=${res.generatedTokens} cache_hit=false",
-                        )
-                        return@execute sentence
-                    }
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: SentenceTranslationException) {
-                throw error
-            } catch (_: Exception) {
-                throw SentenceTranslationException(SentenceFailure.LocalGenerationError)
-            }
-        }
 
         val activeOnnx = onnxBackend ?: throw SentenceTranslationException(SentenceFailure.LocalModelUnavailable)
         val tokenizer = chineseTokenizer ?: throw SentenceTranslationException(SentenceFailure.LocalModelUnavailable)
@@ -175,8 +130,6 @@ class LocalSentenceGenerator(
     override fun close() {
         closed = true
         executor.close {
-            qwenBackend?.close()
-            qwenBackend = null
             onnxBackend?.close()
             onnxBackend = null
             chineseTokenizer = null
@@ -188,8 +141,6 @@ class LocalSentenceGenerator(
         private const val TAG = "LocalSentenceGenerator"
         private const val PERF_TAG = "SRTPerf"
         private const val CACHE_CAPACITY = 64
-        const val MODEL_ASSET = "gloss_sentence_small.ptl"
         const val VOCAB_ASSET = "gloss_sentence_vocab.json"
-        const val MANIFEST_ASSET = "gloss_sentence_manifest.json"
     }
 }
