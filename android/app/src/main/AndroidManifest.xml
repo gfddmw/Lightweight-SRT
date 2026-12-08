@@ -20,9 +20,11 @@
             android:theme="@style/Theme.SRTApp">
         <activity
                 android:name=".MainActivity"
+                android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|locale|layoutDirection"
                 android:exported="true"
                 android:label="@string/app_name"
-                android:theme="@style/Theme.SRTApp">
+                android:theme="@style/Theme.SRTApp"
+                android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
 

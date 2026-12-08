@@ -30,6 +30,12 @@ class SettingsManager(context: Context) {
         val DISPLAY_DURATION = stringPreferencesKey("display_duration")
         val FLASH_ON_TRANSLATION = booleanPreferencesKey("flash_on_translation")
         val VIBRATION = booleanPreferencesKey("vibration")
+        val TTS_MUTED = booleanPreferencesKey("tts_muted")
+
+        // Offline-persisted Personal Communication Card (available to guests)
+        val CARD_NAME = stringPreferencesKey("communication_card_name")
+        val CARD_HABIT = stringPreferencesKey("communication_card_habit")
+        val CARD_BIO = stringPreferencesKey("communication_card_bio")
 
         // Auth State (Minimal)
         val IS_LOGGED_IN = booleanPreferencesKey("is_logged_in")
@@ -60,7 +66,11 @@ class SettingsManager(context: Context) {
                 flashOnTranslation = preferences[PreferencesKeys.FLASH_ON_TRANSLATION] ?: false,
                 vibration = preferences[PreferencesKeys.VIBRATION] ?: true,
                 isLoggedIn = preferences[PreferencesKeys.IS_LOGGED_IN] ?: false,
-                savedUsername = preferences[PreferencesKeys.SAVED_USERNAME] ?: ""
+                savedUsername = preferences[PreferencesKeys.SAVED_USERNAME] ?: "",
+                ttsMuted = preferences[PreferencesKeys.TTS_MUTED] ?: false,
+                cardName = preferences[PreferencesKeys.CARD_NAME] ?: "",
+                cardHabit = preferences[PreferencesKeys.CARD_HABIT] ?: "",
+                cardBio = preferences[PreferencesKeys.CARD_BIO] ?: "",
             )
         }
 
@@ -136,7 +146,20 @@ class SettingsManager(context: Context) {
         dataStore.edit { it[PreferencesKeys.VIBRATION] = enabled }
     }
 
-    /** Reset only user preference keys while preserving active login session state. */
+    suspend fun updateTtsMuted(muted: Boolean) {
+        dataStore.edit { it[PreferencesKeys.TTS_MUTED] = muted }
+    }
+
+    /** Offline local persistence for the Personal Communication Card (works for guests too). */
+    suspend fun updateCommunicationCard(name: String, habit: String, bio: String) {
+        dataStore.edit { prefs ->
+            prefs[PreferencesKeys.CARD_NAME] = name.trim()
+            prefs[PreferencesKeys.CARD_HABIT] = habit.trim()
+            prefs[PreferencesKeys.CARD_BIO] = bio.trim()
+        }
+    }
+
+    /** Reset only user preference keys while preserving active login session and communication card. */
     suspend fun resetSettings() {
         dataStore.edit { prefs ->
             prefs.remove(PreferencesKeys.APP_LANGUAGE)
@@ -149,6 +172,7 @@ class SettingsManager(context: Context) {
             prefs.remove(PreferencesKeys.DISPLAY_DURATION)
             prefs.remove(PreferencesKeys.FLASH_ON_TRANSLATION)
             prefs.remove(PreferencesKeys.VIBRATION)
+            prefs.remove(PreferencesKeys.TTS_MUTED)
         }
     }
 
@@ -159,6 +183,13 @@ class SettingsManager(context: Context) {
         }
     }
 }
+
+data class CommunicationCardData(
+    val name: String,
+    val habit: String,
+    val bio: String,
+    val avatarUrl: String = "",
+)
 
 /**
  * 仅包含本地偏好设置与基本的登录状态位
@@ -175,5 +206,9 @@ data class LocalPreferences(
     val flashOnTranslation: Boolean,
     val vibration: Boolean,
     val isLoggedIn: Boolean,
-    val savedUsername: String
+    val savedUsername: String,
+    val ttsMuted: Boolean = false,
+    val cardName: String = "",
+    val cardHabit: String = "",
+    val cardBio: String = "",
 )

@@ -1,6 +1,5 @@
 package com.example.srt_app.ui
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -13,39 +12,37 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,21 +53,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.srt_app.R
 import com.example.srt_app.ml.DEPLOYED_OUTPUT_LANGUAGE
 import com.example.srt_app.ml.DEPLOYED_SIGN_LANGUAGE
+import com.example.srt_app.ui.components.SrtCard
+import com.example.srt_app.ui.components.SrtSegmentedControl
+import com.example.srt_app.ui.components.SrtTopBar
 import com.example.srt_app.ui.theme.SrtDimens
 import com.example.srt_app.ui.theme.SrtShapes
+import com.example.srt_app.ui.theme.SrtTheme
+import com.example.srt_app.ui.theme.SrtTypography
 import com.example.srt_app.utils.UserSettings
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
@@ -88,6 +91,7 @@ fun SettingsScreen(
     var autoFocus by remember { mutableStateOf(initialSettings.autoFocus) }
     var textSize by remember { mutableStateOf(initialSettings.textSize) }
     var displayDuration by remember { mutableStateOf(initialSettings.displayDuration) }
+    var flashOnTranslation by remember { mutableStateOf(initialSettings.flashOnTranslation) }
     var vibration by remember { mutableStateOf(initialSettings.vibration) }
     var showUserGuideDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
@@ -101,6 +105,7 @@ fun SettingsScreen(
         autoFocus = initialSettings.autoFocus
         textSize = initialSettings.textSize
         displayDuration = initialSettings.displayDuration
+        flashOnTranslation = initialSettings.flashOnTranslation
         vibration = initialSettings.vibration
     }
 
@@ -113,6 +118,7 @@ fun SettingsScreen(
         nextAutoFocus: Boolean = autoFocus,
         nextTextSize: String = textSize,
         nextDisplayDuration: String = displayDuration,
+        nextFlashOnTranslation: Boolean = flashOnTranslation,
         nextVibration: Boolean = vibration,
     ) {
         onSave(
@@ -125,7 +131,7 @@ fun SettingsScreen(
                 autoFocus = nextAutoFocus,
                 textSize = nextTextSize,
                 displayDuration = nextDisplayDuration,
-                flashOnTranslation = false,
+                flashOnTranslation = nextFlashOnTranslation,
                 vibration = nextVibration,
             ),
         )
@@ -140,6 +146,7 @@ fun SettingsScreen(
         autoFocus = true
         textSize = "AA"
         displayDuration = "5s"
+        flashOnTranslation = false
         vibration = true
         onReset()
         showResetDialog = false
@@ -148,33 +155,10 @@ fun SettingsScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = stringResource(R.string.settings_title),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_auto_saved),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.back),
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
-                ),
+            SrtTopBar(
+                title = stringResource(R.string.settings_title),
+                subtitle = stringResource(R.string.settings_auto_saved),
+                onBack = onBack,
             )
         },
     ) { paddingValues ->
@@ -182,9 +166,58 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .navigationBarsPadding()
                 .padding(horizontal = SrtDimens.ScreenHorizontal),
             verticalArrangement = Arrangement.spacedBy(SrtDimens.SectionSpacing),
         ) {
+            // 1. Translation & Typography
+            item {
+                SettingsSection(title = stringResource(R.string.header_translation)) {
+                    SettingItem(
+                        icon = Icons.Default.AutoAwesome,
+                        title = stringResource(R.string.sentence_settings),
+                        subtitle = stringResource(R.string.sentence_settings_hint),
+                        onClick = onConfigureSentences,
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                    )
+                    SettingsDivider()
+                    TextSizeSetting(
+                        selected = textSize,
+                        onSelect = {
+                            textSize = it
+                            persistSettings(nextTextSize = it)
+                        },
+                    )
+                    SettingsDivider()
+                    LiveGlossDurationSetting(
+                        selected = displayDuration,
+                        onSelect = {
+                            displayDuration = it
+                            persistSettings(nextDisplayDuration = it)
+                        },
+                    )
+                    SettingsDivider()
+                    SettingItem(
+                        icon = Icons.Default.Translate,
+                        title = stringResource(R.string.sign_language_standard),
+                        trailing = { InfoBadge(text = stringResource(R.string.std_csl)) },
+                    )
+                    SettingsDivider()
+                    SettingItem(
+                        icon = Icons.Default.Translate,
+                        title = stringResource(R.string.output_language),
+                        trailing = { InfoBadge(text = stringResource(R.string.lang_chinese)) },
+                    )
+                }
+            }
+
+            // 2. Camera & Tracking
             item {
                 SettingsSection(title = stringResource(R.string.header_camera_tracking)) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -196,14 +229,15 @@ fun SettingsScreen(
                                 imageVector = Icons.Default.Speed,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(21.dp),
                             )
                             Text(
                                 text = stringResource(R.string.confidence_threshold),
+                                style = SrtTypography.BodyMd,
+                                fontWeight = FontWeight.Medium,
                                 modifier = Modifier
                                     .weight(1f)
                                     .padding(start = 14.dp),
-                                fontWeight = FontWeight.Medium,
                             )
                             Surface(
                                 color = MaterialTheme.colorScheme.primaryContainer,
@@ -212,8 +246,7 @@ fun SettingsScreen(
                                 Text(
                                     text = "%.0f%%".format(confidenceThreshold * 100),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
+                                    style = SrtTypography.LabelSm,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 )
                             }
@@ -224,6 +257,11 @@ fun SettingsScreen(
                             onValueChangeFinished = { persistSettings(nextConfidenceThreshold = confidenceThreshold) },
                             valueRange = 0.2f..0.9f,
                             steps = 6,
+                            colors = SliderDefaults.colors(
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = SrtTheme.colors.paperSubtle,
+                            ),
                             modifier = Modifier.padding(top = 6.dp),
                         )
                     }
@@ -269,56 +307,7 @@ fun SettingsScreen(
                 }
             }
 
-            item {
-                SettingsSection(title = stringResource(R.string.header_translation)) {
-                    SettingItem(
-                        icon = Icons.Default.AutoAwesome,
-                        title = stringResource(R.string.sentence_settings),
-                        subtitle = stringResource(R.string.sentence_settings_hint),
-                        onClick = onConfigureSentences,
-                        trailing = {
-                            Icon(
-                                imageVector = Icons.Default.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
-                    )
-                    SettingsDivider()
-                    SettingItem(
-                        icon = Icons.Default.Language,
-                        title = stringResource(R.string.app_language),
-                        trailing = {
-                            InfoBadge(text = stringResource(R.string.lang_simplified_chinese))
-                        },
-                    )
-                    SettingsDivider()
-                    SettingItem(
-                        icon = Icons.Default.Translate,
-                        title = stringResource(R.string.sign_language_standard),
-                        trailing = {
-                            InfoBadge(text = stringResource(R.string.std_csl))
-                        },
-                    )
-                    SettingsDivider()
-                    SettingItem(
-                        icon = Icons.Default.Translate,
-                        title = stringResource(R.string.output_language),
-                        trailing = {
-                            InfoBadge(text = stringResource(R.string.lang_chinese))
-                        },
-                    )
-                    SettingsDivider()
-                    TextSizeSetting(
-                        selected = textSize,
-                        onSelect = {
-                            textSize = it
-                            persistSettings(nextTextSize = it)
-                        },
-                    )
-                }
-            }
-
+            // 3. Feedback & Language (full SettingsManager coverage)
             item {
                 SettingsSection(title = stringResource(R.string.header_notifications)) {
                     SettingItem(
@@ -339,9 +328,63 @@ fun SettingsScreen(
                             )
                         },
                     )
+                    SettingsDivider()
+                    SettingItem(
+                        icon = Icons.Default.FlashOn,
+                        title = stringResource(R.string.flash_on_translation),
+                        subtitle = stringResource(R.string.flash_on_translation_subtitle),
+                        onClick = {
+                            val next = !flashOnTranslation
+                            flashOnTranslation = next
+                            persistSettings(nextFlashOnTranslation = next)
+                        },
+                        trailing = {
+                            Switch(
+                                checked = flashOnTranslation,
+                                onCheckedChange = {
+                                    flashOnTranslation = it
+                                    persistSettings(nextFlashOnTranslation = it)
+                                },
+                            )
+                        },
+                    )
+                    SettingsDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Language,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(21.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.app_language),
+                                style = SrtTypography.BodyMd,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(start = 14.dp),
+                            )
+                        }
+                        SrtSegmentedControl(
+                            options = listOf(
+                                "zh" to stringResource(R.string.lang_simplified_chinese),
+                                "en" to stringResource(R.string.lang_english),
+                            ),
+                            selected = if (appLanguage.equals("en", ignoreCase = true)) "en" else "zh",
+                            onSelect = {
+                                appLanguage = it
+                                persistSettings(nextAppLanguage = it)
+                            },
+                        )
+                    }
                 }
             }
 
+            // 4. Help & Reset
             item {
                 SettingsSection(title = stringResource(R.string.header_about_help)) {
                     SettingItem(
@@ -360,9 +403,7 @@ fun SettingsScreen(
                     SettingItem(
                         icon = Icons.Default.Info,
                         title = stringResource(R.string.version),
-                        trailing = {
-                            InfoBadge(text = "1.0.0")
-                        },
+                        trailing = { InfoBadge(text = "1.0.0") },
                     )
                     SettingsDivider()
                     SettingItem(
@@ -373,15 +414,15 @@ fun SettingsScreen(
                     )
                 }
             }
-            item { Spacer(modifier = Modifier.height(24.dp)) }
+            item { Spacer(modifier = Modifier.height(20.dp)) }
         }
     }
 
     if (showUserGuideDialog) {
         AlertDialog(
             onDismissRequest = { showUserGuideDialog = false },
-            title = { Text(stringResource(R.string.user_guide_title)) },
-            text = { Text(stringResource(R.string.user_guide_body)) },
+            title = { Text(stringResource(R.string.user_guide_title), style = SrtTypography.TitleMd) },
+            text = { Text(stringResource(R.string.user_guide_body), style = SrtTypography.BodyMd) },
             confirmButton = {
                 TextButton(onClick = { showUserGuideDialog = false }) {
                     Text(stringResource(R.string.ok))
@@ -393,8 +434,8 @@ fun SettingsScreen(
     if (showResetDialog) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
-            title = { Text(stringResource(R.string.reset_settings_title)) },
-            text = { Text(stringResource(R.string.reset_settings_desc)) },
+            title = { Text(stringResource(R.string.reset_settings_title), style = SrtTypography.TitleMd) },
+            text = { Text(stringResource(R.string.reset_settings_desc), style = SrtTypography.BodyMd) },
             confirmButton = {
                 TextButton(onClick = { resetLocalSettings() }) {
                     Text(
@@ -416,14 +457,13 @@ fun SettingsScreen(
 @Composable
 private fun InfoBadge(text: String) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = SrtTheme.colors.paperSubtle,
         shape = SrtShapes.Pill,
     ) {
         Text(
             text = text,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
+            style = SrtTypography.LabelSm,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
         )
     }
@@ -434,18 +474,20 @@ private fun TextSizeSetting(
     selected: String,
     onSelect: (String) -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
-    val targetSp = when (selected) {
-        "A" -> 20f
-        "AAA" -> 28f
-        else -> 24f
+    val extended = SrtTheme.colors
+    // Render preview glyphs once at the largest crisp size (26sp) and scale smoothly in graphicsLayer
+    // so switching A / AA / AAA avoids per-frame glyph rasterization and LazyColumn layout jitter.
+    val baseSp = 26f
+    val targetScale = when (selected) {
+        "A" -> 18f / baseSp
+        "AAA" -> 1f
+        else -> 22f / baseSp
     }
-    val animatedSp by animateFloatAsState(
-        targetValue = targetSp,
+    val scaleState = animateFloatAsState(
+        targetValue = targetScale,
         animationSpec = SrtMotion.SpatialSpring,
-        label = "text-size-preview",
+        label = "text-size-preview-scale",
     )
-    val previewSize = animatedSp.sp
 
     Column(
         modifier = Modifier
@@ -458,52 +500,103 @@ private fun TextSizeSetting(
                 imageVector = Icons.Default.FormatSize,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(21.dp),
             )
             Text(
                 text = stringResource(R.string.text_size),
+                style = SrtTypography.BodyMd,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(start = 14.dp),
             )
         }
-        Row(
-            modifier = Modifier.padding(start = 36.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf(
+        SrtSegmentedControl(
+            options = listOf(
                 "A" to stringResource(R.string.text_size_small),
                 "AA" to stringResource(R.string.text_size_medium),
                 "AAA" to stringResource(R.string.text_size_large),
-            ).forEach { (value, label) ->
-                FilterChip(
-                    selected = selected == value,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelect(value)
-                    },
-                    label = { Text(label) },
-                )
-            }
-        }
+            ),
+            selected = selected,
+            onSelect = onSelect,
+        )
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+            color = extended.paperStage,
+            shape = SrtShapes.Md,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 36.dp)
-                .animateContentSize(animationSpec = SrtMotion.SizeSpring),
+                .heightIn(min = 60.dp),
         ) {
-            Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Box(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
                 Text(
                     text = stringResource(R.string.text_size_preview_sample),
-                    fontSize = previewSize,
-                    lineHeight = previewSize * 1.32f,
-                    fontWeight = FontWeight.Medium,
+                    fontSize = baseSp.sp,
+                    lineHeight = (baseSp * 1.38f).sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.graphicsLayer {
+                        val s = scaleState.value
+                        scaleX = s
+                        scaleY = s
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                    },
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun LiveGlossDurationSetting(
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Icon(
+                imageVector = Icons.Default.Timer,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(21.dp),
+            )
+            Column(
+                modifier = Modifier.padding(start = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.live_gloss_duration),
+                    style = SrtTypography.BodyMd,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = stringResource(R.string.live_gloss_duration_subtitle),
+                    style = SrtTypography.BodySm,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        SrtSegmentedControl(
+            options = listOf(
+                "3s" to stringResource(R.string.duration_3s),
+                "5s" to stringResource(R.string.duration_5s),
+                "10s" to stringResource(R.string.duration_10s),
+                "always" to stringResource(R.string.duration_always),
+            ),
+            selected = selected,
+            onSelect = onSelect,
+        )
     }
 }
 
@@ -512,21 +605,14 @@ fun SettingsSection(
     title: String,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = title,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(horizontal = 2.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
+            style = SrtTypography.LabelSm,
         )
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface,
-            shape = SrtShapes.Card,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            content = { Column(content = content) },
-        )
+        SrtCard(content = content)
     }
 }
 
@@ -542,8 +628,9 @@ fun SettingItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .heightIn(min = SrtDimens.MinTouchTarget)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -554,7 +641,7 @@ fun SettingItem(
             } else {
                 contentColor
             },
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(21.dp),
         )
         Column(
             modifier = Modifier
@@ -563,15 +650,16 @@ fun SettingItem(
         ) {
             Text(
                 text = title,
+                style = SrtTypography.BodyMd,
                 color = contentColor,
                 fontWeight = FontWeight.Medium,
             )
             if (subtitle != null) {
                 Text(
                     text = subtitle,
-                    modifier = Modifier.padding(top = 3.dp),
+                    modifier = Modifier.padding(top = 2.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = SrtTypography.BodySm,
                 )
             }
         }

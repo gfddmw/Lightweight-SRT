@@ -1,0 +1,12 @@
+{
+  "name": "lightweight-srt-design-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Google DESIGN.md toolchain and BOM-free token export scripts for Lightweight-SRT Android UI",
+  "scripts": {
+    "lint": "npx --yes -p @google/design.md designmd lint ../DESIGN.md",
+    "export": "node ./export.mjs",
+    "sync:compose": "node ./export.mjs && python ../../scripts/design/generate_compose_tokens.py",
+    "spec": "npx --yes -p @google/design.md designmd spec --rules"
+  }
+}

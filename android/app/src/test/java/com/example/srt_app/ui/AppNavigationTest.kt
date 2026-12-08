@@ -43,4 +43,21 @@ class AppNavigationTest {
 
         assertEquals("home", navigator.navigateBack())
     }
+
+    @Test
+    fun `navigator tracks forward backward and replace directions for transitions`() {
+        val navigator = ScreenNavigator(start = "home")
+
+        navigator.navigateTo("profile")
+        assertEquals(NavigationDirection.Forward, navigator.lastDirection)
+
+        navigator.navigateTo("settings")
+        assertEquals(NavigationDirection.Forward, navigator.lastDirection)
+
+        navigator.navigateBack()
+        assertEquals(NavigationDirection.Backward, navigator.lastDirection)
+
+        navigator.resetTo("home", backDestination = "home")
+        assertEquals(NavigationDirection.Backward, navigator.lastDirection)
+    }
 }

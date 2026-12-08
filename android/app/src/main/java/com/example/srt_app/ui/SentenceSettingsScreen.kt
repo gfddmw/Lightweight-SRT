@@ -1,9 +1,11 @@
 package com.example.srt_app.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -11,8 +13,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,23 +26,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,18 +49,15 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -73,10 +71,13 @@ import androidx.compose.ui.unit.dp
 import com.example.srt_app.R
 import com.example.srt_app.ml.SentenceGenerationMode
 import com.example.srt_app.ml.SentenceTranslationConfig
+import com.example.srt_app.ui.components.SrtCard
+import com.example.srt_app.ui.components.SrtTopBar
 import com.example.srt_app.ui.theme.SrtDimens
 import com.example.srt_app.ui.theme.SrtShapes
+import com.example.srt_app.ui.theme.SrtTheme
+import com.example.srt_app.ui.theme.SrtTypography
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SentenceSettingsScreen(
     initialConfig: SentenceTranslationConfig,
@@ -84,40 +85,25 @@ fun SentenceSettingsScreen(
     onBack: () -> Unit,
     onSave: (SentenceTranslationConfig, SentenceGenerationMode) -> Unit,
 ) {
-    var endpoint by remember { mutableStateOf(initialConfig.endpoint) }
-    var model by remember { mutableStateOf(initialConfig.model) }
+    var endpoint by rememberSaveable { mutableStateOf(initialConfig.endpoint) }
+    var model by rememberSaveable { mutableStateOf(initialConfig.model) }
     // Credentials must never enter saved-instance state, animations or previews.
     var apiKey by remember { mutableStateOf(initialConfig.apiKey) }
     var showApiKey by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
-    var mode by remember { mutableStateOf(initialMode) }
+    var mode by rememberSaveable { mutableStateOf(initialMode) }
+
     val config = SentenceTranslationConfig(endpoint.trim(), model.trim(), apiKey.trim())
     val invalid = mode == SentenceGenerationMode.Online && config.validationFailure() != null
+    val extended = SrtTheme.colors
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.sentence_settings),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.back),
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
-                ),
+            SrtTopBar(
+                title = stringResource(R.string.sentence_settings),
+                subtitle = stringResource(R.string.motion_settings_subtitle),
+                onBack = onBack,
             )
         },
     ) { padding ->
@@ -127,58 +113,17 @@ fun SentenceSettingsScreen(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .imePadding()
+                .navigationBarsPadding()
                 .padding(horizontal = SrtDimens.ScreenHorizontal, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(SrtDimens.SectionSpacing),
+            verticalArrangement = Arrangement.spacedBy(SrtDimens.Lg),
         ) {
-            val heroGradient = Brush.linearGradient(
-                colors = listOf(
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.36f),
-                ),
-            )
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = SrtShapes.Card,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(heroGradient)
-                        .padding(20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                        shape = RoundedCornerShape(18.dp),
-                    ) {
-                        TranslationMotion(TranslationMotion.Conversation, Modifier.size(62.dp))
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.motion_settings_title),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = stringResource(R.string.motion_settings_subtitle),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
+            // Mode selector group (preserves unsaved fields when toggling Offline <-> Online)
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = stringResource(R.string.motion_mode_heading),
-                    style = MaterialTheme.typography.labelLarge,
+                    style = SrtTypography.LabelSm,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp),
+                    modifier = Modifier.padding(start = 2.dp),
                 )
                 GenerationModeCard(
                     title = stringResource(R.string.sentence_mode_offline),
@@ -200,41 +145,58 @@ fun SentenceSettingsScreen(
                 }
             }
 
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = SrtShapes.Card,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Text(
-                    text = stringResource(
-                        if (mode == SentenceGenerationMode.Offline) {
-                            R.string.sentence_offline_description
+            // Editorial privacy / offline explanation note with clean crossfade + spring size transform
+            val reducedMotion = rememberReducedMotion()
+            SrtCard(containerColor = extended.paperElevated) {
+                AnimatedContent(
+                    targetState = mode,
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            (fadeIn(tween(0)) togetherWith fadeOut(tween(0)))
+                                .using(SizeTransform(clip = false) { _, _ -> tween(0) })
                         } else {
-                            R.string.sentence_privacy
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(18.dp)
-                        .animateContentSize(),
-                )
+                            fadeIn(tween(180, easing = SrtMotion.EmphasizedDecelerateEasing)) togetherWith
+                                fadeOut(tween(110, easing = SrtMotion.EmphasizedAccelerateEasing)) using
+                                SizeTransform(clip = false) { _, _ -> SrtMotion.SizeSpring }
+                        }
+                    },
+                    label = "mode-explanation",
+                ) { activeMode ->
+                    Text(
+                        text = stringResource(
+                            if (activeMode == SentenceGenerationMode.Offline) {
+                                R.string.sentence_offline_description
+                            } else {
+                                R.string.sentence_privacy
+                            },
+                        ),
+                        style = SrtTypography.BodySm,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
             }
 
             AnimatedVisibility(
                 visible = mode == SentenceGenerationMode.Online,
-                enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                exit = fadeOut(tween(100)) + shrinkVertically(tween(180)),
+                enter = if (reducedMotion) {
+                    EnterTransition.None
+                } else {
+                    fadeIn(tween(180, easing = SrtMotion.EmphasizedDecelerateEasing)) +
+                        expandVertically(tween(220, easing = SrtMotion.EmphasizedDecelerateEasing))
+                },
+                exit = if (reducedMotion) {
+                    ExitTransition.None
+                } else {
+                    fadeOut(tween(110, easing = SrtMotion.EmphasizedAccelerateEasing)) +
+                        shrinkVertically(tween(180, easing = SrtMotion.EmphasizedAccelerateEasing))
+                },
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = SrtShapes.Card,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
+                SrtCard(containerColor = extended.paperElevated) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
+                            .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         OutlinedTextField(
@@ -282,24 +244,39 @@ fun SentenceSettingsScreen(
                         )
                         Text(
                             text = stringResource(R.string.sentence_provider_hint),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = SrtTypography.BodySm,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
 
-            AnimatedVisibility(visible = invalid || saveFailed) {
+            AnimatedVisibility(
+                visible = invalid || saveFailed,
+                enter = if (reducedMotion) {
+                    EnterTransition.None
+                } else {
+                    fadeIn(tween(160, easing = SrtMotion.EmphasizedDecelerateEasing)) +
+                        expandVertically(tween(190, easing = SrtMotion.EmphasizedDecelerateEasing))
+                },
+                exit = if (reducedMotion) {
+                    ExitTransition.None
+                } else {
+                    fadeOut(tween(120, easing = SrtMotion.EmphasizedAccelerateEasing)) +
+                        shrinkVertically(tween(160, easing = SrtMotion.EmphasizedAccelerateEasing))
+                },
+            ) {
                 Surface(
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
-                    shape = SrtShapes.Item,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = SrtShapes.Md,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f)),
                 ) {
                     Text(
                         text = stringResource(
                             if (invalid) R.string.sentence_invalid_config else R.string.sentence_save_failed,
                         ),
                         color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = SrtTypography.BodySm,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -316,13 +293,18 @@ fun SentenceSettingsScreen(
                 },
                 enabled = !invalid,
                 interactionSource = saveInteraction,
+                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = SrtDimens.ButtonHeight)
+                    .heightIn(min = SrtDimens.MinTouchTarget)
                     .pressBounce(saveInteraction),
                 shape = SrtShapes.Button,
             ) {
-                Text(stringResource(R.string.save), fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = stringResource(R.string.save),
+                    style = SrtTypography.LabelMd,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
             Spacer(Modifier.height(10.dp))
         }
@@ -338,33 +320,32 @@ private fun GenerationModeCard(
     onClick: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
+    val extended = SrtTheme.colors
     val background by animateColorAsState(
         targetValue = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f)
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.55f else 0.72f)
         } else {
-            MaterialTheme.colorScheme.surface
+            extended.paperElevated
         },
-        animationSpec = tween(220),
+        animationSpec = tween(200),
         label = "generation-mode",
     )
-    val cardScale by animateFloatAsState(
-        targetValue = if (selected) 1.014f else 1f,
-        animationSpec = SrtMotion.SnappySpring,
-        label = "generation-mode-scale",
+
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        animationSpec = tween(180, easing = SrtMotion.StandardEasing),
+        label = "generation-mode-border",
     )
+
     Surface(
         color = background,
         shape = SrtShapes.Card,
         border = BorderStroke(
-            width = if (selected) 1.6.dp else 1.dp,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+            width = if (selected) 1.5.dp else 1.dp,
+            color = borderColor,
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = cardScale
-                scaleY = cardScale
-            }
             .clip(SrtShapes.Card)
             .selectable(
                 selected = selected,
@@ -376,7 +357,7 @@ private fun GenerationModeCard(
             ),
     ) {
         Row(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -384,9 +365,9 @@ private fun GenerationModeCard(
                 color = if (selected) {
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
+                    extended.paperSubtle
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = SrtShapes.Md,
                 modifier = Modifier.size(40.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -394,17 +375,25 @@ private fun GenerationModeCard(
                         imageVector = icon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(21.dp),
                     )
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = title,
+                    style = SrtTypography.TitleMd,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = subtitle,
+                    style = SrtTypography.BodySm,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             AnimatedVisibility(
                 visible = selected,
-                enter = scaleIn(animationSpec = SrtMotion.SnappySpring, initialScale = 0.5f) + fadeIn(tween(140)),
+                enter = scaleIn(animationSpec = SrtMotion.SnappySpring, initialScale = 0.6f) + fadeIn(tween(140)),
                 exit = scaleOut(targetScale = 0.6f) + fadeOut(tween(100)),
             ) {
                 Icon(

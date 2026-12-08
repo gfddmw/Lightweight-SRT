@@ -12,6 +12,7 @@ import com.example.srt_app.ml.SentenceGenerationMode
 import com.example.srt_app.ml.SentenceStatus
 import com.example.srt_app.ml.SentenceTranslationConfig
 import com.example.srt_app.ui.theme.SRTAppTheme
+import com.example.srt_app.utils.CommunicationCardData
 import com.example.srt_app.utils.UserSettings
 
 private val previewEntries = listOf(
@@ -28,6 +29,12 @@ private val previewEntries = listOf(
     ),
 )
 
+private val previewCard = CommunicationCardData(
+    name = "林清禾",
+    habit = "手语 + 文字交流",
+    bio = "你好，我是听障人士，正在使用手语翻译器与你交流，请放慢语速或直接打字回复，谢谢！",
+)
+
 @Preview(name = "SRTScreen - Light", showBackground = true, showSystemUi = true)
 @Preview(name = "SRTScreen - Dark", showBackground = true, showSystemUi = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
@@ -35,17 +42,36 @@ fun SRTScreenPreview() {
     SRTAppTheme {
         SRTScreen(
             translationResult = "你好，很高兴认识你。",
+            translationCandidate = "今天 / 天气 / 很好",
             onStartCamera = {},
             onNavigateToProfile = {},
             sentenceEntries = previewEntries,
             sentenceConfigured = true,
             canFinishSentence = true,
+            bufferedFrameRatio = 0.75f,
             sentenceMode = SentenceGenerationMode.Offline,
+            communicationCard = previewCard,
         )
     }
 }
 
-@Preview(name = "Transcript Panel - Error & Retry", showBackground = true)
+@Preview(name = "FaceToFace - Light", showBackground = true, showSystemUi = true)
+@Preview(name = "FaceToFace - Dark", showBackground = true, showSystemUi = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun FaceToFaceSheetPreview() {
+    SRTAppTheme {
+        FaceToFaceSheet(
+            translationText = "请问门诊二楼抽血窗口怎么走？",
+            communicationCard = previewCard,
+            initialTab = FaceToFaceTab.Translation,
+            onDismiss = {},
+            onSpeak = {},
+            onPartnerReply = {},
+        )
+    }
+}
+
+@Preview(name = "Transcript Panel - Failure Notice", showBackground = true)
 @Preview(name = "Transcript Panel - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 fun TranscriptPanelPreview() {
@@ -58,12 +84,12 @@ fun TranscriptPanelPreview() {
             notice = "",
             configured = true,
             textSize = "AA",
-            canFinish = true,
+            canFinish = false,
             canClear = true,
             onFinish = {},
-            onRetry = {},
             onClear = {},
             onConfigure = {},
+            partnerReplies = listOf(PartnerReplyTurn(1L, "好的，请稍等一下")),
             modifier = Modifier.padding(16.dp),
         )
     }
@@ -79,12 +105,13 @@ fun ProfileScreenPreview() {
             onNavigateToSettings = {},
             onNavigateToLogin = {},
             onNavigateToEditProfile = {},
-            userName = "林小语",
+            userName = "林清禾",
             userRole = "Elite Interpreter",
             avatarUrl = "",
             totalTranslations = 148,
             accuracy = 0.94f,
             sentenceMode = SentenceGenerationMode.Offline,
+            communicationCard = previewCard,
         )
     }
 }
@@ -98,7 +125,7 @@ fun SettingsScreenPreview() {
             onBack = {},
             onNavigateToProfile = {},
             onSave = {},
-            initialSettings = UserSettings(appLanguage = "zh", textSize = "AA"),
+            initialSettings = UserSettings(appLanguage = "zh", textSize = "AA", displayDuration = "5s"),
         )
     }
 }

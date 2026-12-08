@@ -10,19 +10,24 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.airbnb.lottie.RenderMode
 import com.airbnb.lottie.compose.*
 import com.example.srt_app.R
 import com.example.srt_app.ui.theme.BrandBlue
 
 enum class TranslationMotion { Conversation, Waveform, Complete }
 
-/** Local artwork only. Loops run only while the owning screen is resumed. */
+/**
+ * Local artwork only. Loops run only while the owning screen is resumed and reduced-motion is off.
+ * Uses display-rate interpolation (60–120Hz) instead of clamping to the 30fps composition frame rate.
+ */
 @Composable
 fun TranslationMotion(
     motion: TranslationMotion,
     modifier: Modifier = Modifier,
     loop: Boolean = false,
 ) {
+    val reducedMotion = rememberReducedMotion()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     DisposableEffect(lifecycle) {
@@ -39,11 +44,11 @@ fun TranslationMotion(
             TranslationMotion.Complete -> R.raw.motion_complete
         }
         val result = rememberLottieComposition(LottieCompositionSpec.RawRes(resource))
-        val progress by animateLottieCompositionAsState(
+        val progressState = animateLottieCompositionAsState(
             composition = result.value,
-            isPlaying = resumed,
+            isPlaying = resumed && !reducedMotion,
             iterations = if (loop) LottieConstants.IterateForever else 1,
-            useCompositionFrameRate = true,
+            useCompositionFrameRate = false,
         )
         if (result.value == null) {
             Icon(
@@ -57,7 +62,13 @@ fun TranslationMotion(
                 modifier = modifier,
             )
         } else {
-            LottieAnimation(composition = result.value, progress = { progress }, modifier = modifier)
+            LottieAnimation(
+                composition = result.value,
+                progress = { if (reducedMotion) 1f else progressState.value },
+                renderMode = RenderMode.AUTOMATIC,
+                clipToCompositionBounds = false,
+                modifier = modifier,
+            )
         }
     }
 }

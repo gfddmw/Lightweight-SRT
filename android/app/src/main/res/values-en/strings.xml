@@ -1,0 +1,298 @@
+<resources>
+    <string name="motion_transcript_title">Live Conversation</string>
+    <string name="motion_start_title">Every sign, clearly heard</string>
+    <string name="motion_settings_title">Natural phrasing</string>
+    <string name="motion_settings_subtitle">Choose how recognized signs become fluent sentences.</string>
+    <string name="motion_offline_caption">On-device · No internet required</string>
+    <string name="motion_online_caption">Connect to your preferred LLM</string>
+    <string name="motion_mode_heading">Sentence Generation Mode</string>
+    <string name="sentence_ambiguous_recognition">Uncertain numbers, pronouns, or time. Please sign this sentence again.</string>
+    <string name="sentence_unsafe_translation">Key details could not be preserved. Please sign this sentence again.</string>
+    <string name="sentence_mode_offline">On-Device Offline</string>
+    <string name="sentence_mode_online">Online Service</string>
+    <string name="sentence_offline_description">The bundled on-device sign-to-text model generates sentences locally without an API key or cloud uploads. Missed signs may still affect wording.</string>
+    <string name="sentence_local_unavailable">Failed to load the offline model. Please reinstall the full package.</string>
+    <string name="sentence_local_error">The offline model could not form a complete sentence. Please try signing again.</string>
+    <string name="sentence_input_too_long">This utterance exceeds the offline model length limit. Please split it into shorter sentences.</string>
+    <string name="sentence_settings">Sentence Generation</string>
+    <string name="sentence_settings_hint">Use the built-in offline model or configure an online LLM</string>
+    <string name="sentence_privacy">After each utterance, only the recognized gloss tokens and up to two previous sentences are sent to your configured model. Camera video never leaves your device. API keys are stored encrypted locally.</string>
+    <string name="sentence_endpoint">Endpoint URL</string>
+    <string name="sentence_endpoint_hint">Enter an HTTPS OpenAI-compatible Chat Completions endpoint.</string>
+    <string name="sentence_model">Model Name</string>
+    <string name="sentence_api_key">API Key</string>
+    <string name="sentence_api_key_hint">Required for Online mode only; choose Offline to use the built-in model.</string>
+    <string name="sentence_provider_hint">Defaults to Qwen (Beijing region); ensure your key matches the endpoint region, or enter any compatible provider URL and model.</string>
+    <string name="sentence_invalid_config">Please enter a valid HTTPS endpoint, model name, and API key.</string>
+    <string name="sentence_save_failed">Failed to save configuration. Please try again.</string>
+    <string name="sentence_transcript">Continuous Translation</string>
+    <string name="sentence_copy">Copy transcript</string>
+    <string name="sentence_clear">Clear conversation</string>
+    <string name="sentence_processing">Generating sentence</string>
+    <string name="sentence_needs_retry">Sentence generation failed</string>
+    <string name="sentence_configure_first">Configure your API key first to generate sentences online.</string>
+    <string name="sentence_placeholder">Start signing a sentence. Pause or tap "Finish" to append translations here.</string>
+    <string name="sentence_queued">Sentence %1$d · Queued</string>
+    <string name="sentence_generating">Sentence %1$d · Generating…</string>
+    <string name="sentence_failed_number">Sentence %1$d · %2$s</string>
+    <string name="sentence_finish">Finish</string>
+    <string name="sentence_retry">Retry failed</string>
+    <string name="sentence_auth_error">API key authentication failed. Check your key and region in settings.</string>
+    <string name="sentence_rate_limited">Too many requests. Please try again later.</string>
+    <string name="sentence_timeout">Generation timed out. Please sign this sentence again.</string>
+    <string name="sentence_invalid_response">Model did not return a complete sentence. Please sign again.</string>
+    <string name="sentence_server_error">Service unavailable. Check the endpoint and model name.</string>
+    <string name="sentence_queue_full">Too many pending sentences. Please try again shortly.</string>
+    <string name="sentence_network_error">Connection failed. Check your network and try again.</string>
+    <string name="app_name">Sign Translator</string>
+
+    <!-- Main Screen -->
+    <string name="sign_tracking_active">Tracking</string>
+    <string name="confidence">Confidence</string>
+    <string name="live_translation">Live Translation</string>
+    <string name="start_signing">Start signing...</string>
+    <string name="profile">Profile</string>
+    <string name="guest_user">Guest</string>
+    <string name="account_synced">Profile synced on this device</string>
+    <string name="guest_mode_hint">Sign in to sync your profile</string>
+    <string name="translation_summary">Summary</string>
+    <string name="translator">Translator</string>
+    <string name="settings">Settings</string>
+    <string name="menu">Menu</string>
+    <string name="history">History</string>
+    <string name="voice_mic">Voice</string>
+    <string name="to">to</string>
+    <string name="flip_camera">Flip camera</string>
+    <string name="language">Language</string>
+    <string name="type_back">Type reply</string>
+    <string name="type_something">Type a message...</string>
+    <string name="send">Send</string>
+    <string name="recognition_ready">Hands detected</string>
+    <string name="recognition_waiting">Waiting for hands</string>
+    <string name="recognition_in_progress">Recognizing signs</string>
+    <string name="recognition_complete">Translated</string>
+    <string name="recognition_no_match">No valid signs detected</string>
+    <string name="camera_hint">Live camera recognition</string>
+    <string name="hand_guide">Keep both hands inside the frame</string>
+    <string name="recognized_sign">Result</string>
+    <string name="result_placeholder">Translations will appear here</string>
+    <string name="no_translation_result">No valid sign sequence detected. Move your hands and try again.</string>
+    <string name="reply_placeholder">Type a quick reply...</string>
+    <string name="send_reply">Send reply</string>
+    <string name="capture_photo">Take photo</string>
+    <string name="open_settings">Open settings</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="back">Back</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+
+    <string name="header_general">General</string>
+    <string name="app_language">App Language</string>
+
+    <string name="header_recognition">Recognition</string>
+    <string name="sign_language_standard">Sign Language</string>
+    <string name="output_language">Output Language</string>
+
+    <string name="header_visuals">Visuals &amp; Performance</string>
+    <string name="show_skeleton_overlay">Show Hand Skeleton</string>
+    <string name="show_skeleton_subtitle">Draw real-time hand landmarks over camera</string>
+    <string name="confidence_threshold">Hand Detection Threshold</string>
+    <string name="confidence_subtitle">Minimum detection confidence</string>
+
+    <string name="header_about">About</string>
+    <string name="version">Version</string>
+
+    <!-- Languages & Standards -->
+    <string name="lang_english">English</string>
+    <string name="lang_chinese">Chinese</string>
+    <string name="lang_spanish">Spanish</string>
+    <string name="lang_french">French</string>
+    <string name="lang_simplified_chinese">简体中文</string>
+
+    <string name="std_asl">ASL</string>
+    <string name="std_csl">CSL</string>
+    <string name="std_bsl">BSL</string>
+    <string name="std_isl">ISL</string>
+
+    <!-- Toasts -->
+    <string name="camera_permission_denied">Camera permission is required for sign recognition</string>
+    <string name="photo_save_success">Photo saved: %s</string>
+    <string name="photo_save_failed">Failed to save photo: %s</string>
+
+    <!-- Settings Groups -->
+    <string name="save">Save</string>
+    <string name="header_camera_tracking">Camera &amp; Tracking</string>
+    <string name="sensitivity">Sensitivity</string>
+    <string name="high">High</string>
+    <string name="skeletal_color">Skeleton Color</string>
+    <string name="skeletal_color_subtitle">Real-time hand tracking visual feedback</string>
+    <string name="auto_focus">Auto Focus</string>
+
+    <string name="header_translation">Translation</string>
+    <string name="default_language">Default Language</string>
+    <string name="text_size">Text Size</string>
+    <string name="display_duration">Display Duration</string>
+    <string name="display_duration_subtitle">How long notices remain visible</string>
+
+    <string name="header_notifications">Feedback &amp; Language</string>
+    <string name="flash_on_translation">Flash on Translation</string>
+    <string name="vibration">Haptic Vibration</string>
+
+    <string name="header_about_help">About &amp; Help</string>
+    <string name="user_guide">User Guide</string>
+    <string name="reset_settings">Reset All Settings</string>
+    <string name="user_guide_title">How to Use Sign Translator</string>
+    <string name="user_guide_body">By default, the built-in on-device model translates signs into fluent sentences with no API key required. Keep both hands inside the frame; pause, lower your hands, or tap "Finish" to commit a sentence. Translations append and speak aloud automatically until cleared. If a sentence fails, a reason banner appears—simply sign again.</string>
+    <string name="reset_settings_title">Reset Settings?</string>
+    <string name="reset_settings_desc">This restores language, tracking, typography, duration, flash, and vibration preferences to defaults.</string>
+    <string name="reset">Reset</string>
+
+    <string name="pro_tracking_title">Pro Tracking</string>
+    <string name="pro_tracking_desc">Unlock two-hand tracking and regional dialects.</string>
+    <string name="upgrade_now">Upgrade Now</string>
+    <string name="upgrade_title">Pro Tracking</string>
+    <string name="upgrade_desc">Upgrade flow is not enabled in this build.</string>
+
+    <!-- Profile -->
+    <string name="elite_interpreter">Elite Interpreter</string>
+    <string name="joined_date">Joined Oct 2023</string>
+    <string name="total_translations">Translations</string>
+    <string name="hours_practiced">Hours</string>
+    <string name="accuracy">Accuracy</string>
+    <string name="edit_profile">Edit Profile</string>
+    <string name="security">Security</string>
+    <string name="privacy_policy">Privacy Policy</string>
+    <string name="logout">Sign Out</string>
+    <string name="subscription_title">Pro Plan</string>
+    <string name="subscription_desc">Unlimited offline translation and custom models.</string>
+    <string name="manage_subscription">Manage Subscription</string>
+
+    <string name="header_achievements">Achievements</string>
+    <string name="header_performance">Performance</string>
+    <string name="header_legal">Legal &amp; Security</string>
+
+    <string name="badge_streak">Streak</string>
+    <string name="badge_expert">Expert</string>
+    <string name="badge_helper">Helper</string>
+    <string name="badge_fast">Fast</string>
+    <string name="badge_days">%s days</string>
+    <string name="badge_level">Lv. %s</string>
+    <string name="badge_sent">%s+ sent</string>
+    <string name="badge_delay">&lt; %s</string>
+
+    <!-- History -->
+    <string name="search_translations">Search history...</string>
+    <string name="recent_translations">Recent Translations</string>
+    <string name="clear_all">Clear All</string>
+    <string name="confidence_score">Confidence Score</string>
+    <string name="precision">Precision</string>
+
+    <!-- Auth -->
+    <string name="auth_system">Sign in to sync your profile and preferences across devices.</string>
+    <string name="email_address">Email Address</string>
+    <string name="password">Password</string>
+    <string name="sign_in">Sign In</string>
+    <string name="new_to_luminary">New to Sign Translator?</string>
+    <string name="create_account">Create Account</string>
+    <string name="join_luminary">Create Account</string>
+    <string name="start_journey">Start your translation journey</string>
+    <string name="username">Username</string>
+    <string name="already_have_account">Already have an account?</string>
+    <string name="verification_code">Verification Code</string>
+    <string name="get_code">Get Code</string>
+    <string name="use_verification_code">Sign in with code</string>
+    <string name="use_password">Sign in with password</string>
+    <string name="enter_email_first">Please enter your email first</string>
+    <string name="enter_password">Please enter your password</string>
+    <string name="enter_code">Please enter the verification code</string>
+    <string name="send_code_first">Please request a code first</string>
+    <string name="fill_required_fields">Please fill in all required fields</string>
+    <string name="create_secure_account">Save your preferences and sync across devices.</string>
+    <string name="verification_sent">Verification code sent</string>
+    <string name="register_success">Account created</string>
+    <string name="bio">Bio</string>
+    <string name="save_changes">Save Changes</string>
+    <string name="profile_updated">Profile updated</string>
+    <string name="profile_updated_avatar">Profile &amp; avatar updated</string>
+    <string name="upload_failed">Upload failed: %s</string>
+    <string name="forgot_password">Forgot password?</string>
+    <string name="forgot_password_hint">Password reset instructions have been sent to your email.</string>
+
+    <!-- Enhanced UI -->
+    <string name="panel_expand">Expand transcript panel</string>
+    <string name="panel_collapse">Collapse transcript panel</string>
+    <string name="sentence_copied">Copied</string>
+    <string name="logout_confirm_title">Sign out?</string>
+    <string name="logout_confirm_desc">You will switch to guest mode. Cloud profile data will remain safe.</string>
+    <string name="text_size_preview_sample">Hello, nice to meet you.</string>
+    <string name="resend_in_seconds">%1$ds</string>
+    <string name="mode_badge_offline">Offline</string>
+    <string name="mode_badge_online">Online</string>
+    <string name="settings_auto_saved">Changes save automatically</string>
+    <string name="show_api_key">Show API key</string>
+    <string name="hide_api_key">Hide API key</string>
+    <string name="show_password">Show password</string>
+    <string name="hide_password">Hide password</string>
+    <string name="role_new_user">New User</string>
+    <string name="text_size_small">Small</string>
+    <string name="text_size_medium">Medium</string>
+    <string name="text_size_large">Large</string>
+
+    <!-- Ink & Aperture -->
+    <string name="viewfinder_toggle_skeleton">Toggle hand skeleton</string>
+    <string name="viewfinder_open_profile">Open Communication Card and Settings</string>
+    <string name="viewfinder_status_offline">Offline</string>
+    <string name="viewfinder_status_online">Online</string>
+    <string name="viewfinder_status_waiting">Waiting</string>
+    <string name="viewfinder_status_generating">Generating</string>
+    <string name="viewfinder_status_ready">Translated</string>
+    <string name="viewfinder_status_retry">Failed</string>
+    <string name="viewfinder_status_no_cam">No Camera</string>
+    <string name="viewfinder_permission_title">Camera Permission Needed</string>
+    <string name="viewfinder_permission_cta">Enable Camera</string>
+    <string name="viewfinder_show_card_cta">Show My Card</string>
+    <string name="dock_tts_mute">Mute speech</string>
+    <string name="dock_tts_unmute">Unmute speech</string>
+    <string name="dock_face_to_face">Face-to-Face large display</string>
+    <string name="dock_clear_arm">Confirm</string>
+    <string name="sentence_actions_more">Sentence actions</string>
+    <string name="sentence_action_speak">Speak</string>
+    <string name="sentence_action_zoom">Enlarge</string>
+    <string name="sentence_action_copy">Copy</string>
+    <string name="f2f_tab_translation">Translation</string>
+    <string name="f2f_tab_card">My Card</string>
+    <string name="f2f_flip_180">Flip 180°</string>
+    <string name="f2f_flip_restore">Restore</string>
+    <string name="f2f_replay_tts">Speak</string>
+    <string name="f2f_close">Close Face-to-Face display</string>
+    <string name="f2f_empty_translation">No translation yet. Type below or tap a quick reply to chat.</string>
+    <string name="f2f_partner_reply_heading">Quick Replies</string>
+    <string name="f2f_quick_reply_1">Okay</string>
+    <string name="f2f_quick_reply_2">One moment</string>
+    <string name="f2f_quick_reply_3">This way</string>
+    <string name="f2f_quick_reply_4">Could you repeat?</string>
+    <string name="f2f_partner_input_hint">Type a message…</string>
+    <string name="comm_card_title">Communication Card</string>
+    <string name="comm_card_subtitle">Works offline · One-tap large display face-to-face</string>
+    <string name="comm_card_default_name">Sign User</string>
+    <string name="comm_card_default_habit">Sign Language + Text</string>
+    <string name="comm_card_default_bio">Hello, I am deaf/hard-of-hearing and using a sign translator. Please speak slowly or type your reply here. Thank you!</string>
+    <string name="comm_card_show_now">Show Large</string>
+    <string name="comm_card_edit">Edit Card</string>
+    <string name="comm_card_name_label">Name</string>
+    <string name="comm_card_habit_label">Communication Style</string>
+    <string name="comm_card_bio_label">Face-to-Face Note</string>
+    <string name="comm_card_saved_local">Card saved locally</string>
+    <string name="comm_card_cloud_footer_guest">Optional: Sign in to sync profile across devices</string>
+    <string name="comm_card_cloud_footer_signed_in">Synced account · %1$s</string>
+    <string name="back_to_translator">Back to Translator</string>
+    <string name="live_gloss_duration">Live Notice Duration</string>
+    <string name="live_gloss_duration_subtitle">Applies only to live gloss and temporary notices; finalized sentences always stay</string>
+    <string name="duration_3s">3s</string>
+    <string name="duration_5s">5s</string>
+    <string name="duration_10s">10s</string>
+    <string name="duration_always">Always</string>
+    <string name="flash_on_translation_subtitle">Soft edge glow when a new translation finishes</string>
+</resources>

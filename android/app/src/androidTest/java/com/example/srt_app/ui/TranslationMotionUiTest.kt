@@ -82,14 +82,14 @@ class TranslationMotionUiTest {
         snapshot("generating")
     }
 
-    @Test fun failedSentenceCanRetryWithoutRemovingEarlierTranslation() {
-        var retries = 0
+    @Test fun failedSentenceShowsReminderWithoutRemovingEarlierTranslation() {
         panel(listOf(SentenceEntry(1, "天气 好", SentenceStatus.Complete, "今天天气很好，我们一起出去走走吧。"),
-            SentenceEntry(2, "学习", SentenceStatus.Failed, failure = SentenceFailure.Timeout)), onRetry = { retries++ })
-        compose.onNodeWithText(label(R.string.sentence_retry)).performClick()
-        compose.runOnIdle { assertEquals(1, retries) }
+            SentenceEntry(2, "学习", SentenceStatus.Failed, failure = SentenceFailure.Timeout)))
+        compose.onNodeWithText(label(R.string.sentence_retry)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.sentence_failed_number, 2, label(R.string.sentence_timeout)))
+            .assertIsDisplayed()
         compose.onNodeWithText("今天天气很好，我们一起出去走走吧。").assertIsDisplayed()
-        snapshot("retry")
+        snapshot("failure-notice")
     }
 
     @Test fun modeSwitchPreservesUnsavedProviderConfiguration() {
@@ -127,7 +127,7 @@ class TranslationMotionUiTest {
         } } }
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText(label(R.string.sentence_finish)).assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithText(label(R.string.sentence_retry)).assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.sentence_retry)).assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.sentence_failed_number, 1, label(R.string.sentence_timeout)))
             .performScrollTo().assertIsDisplayed()
         snapshot("short-viewport")

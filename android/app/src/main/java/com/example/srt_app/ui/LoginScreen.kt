@@ -1,10 +1,15 @@
 package com.example.srt_app.ui
 
 import android.widget.Toast
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,28 +19,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -43,23 +44,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.srt_app.R
 import com.example.srt_app.data.UserRepository
+import com.example.srt_app.ui.components.SrtCard
+import com.example.srt_app.ui.components.SrtSegmentedControl
+import com.example.srt_app.ui.components.SrtTopBar
 import com.example.srt_app.ui.theme.SrtDimens
 import com.example.srt_app.ui.theme.SrtShapes
+import com.example.srt_app.ui.theme.SrtTypography
 import com.example.srt_app.ui.viewmodel.AuthState
 import com.example.srt_app.ui.viewmodel.AuthViewModel
 import com.example.srt_app.ui.viewmodel.AuthViewModelFactory
@@ -69,7 +72,6 @@ enum class LoginMode {
     Password, VerificationCode
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(
     repository: UserRepository,
@@ -82,8 +84,9 @@ fun LoginScreen(
     val viewModel: AuthViewModel = viewModel(factory = factory)
     val authState by viewModel.authState.collectAsState()
 
-    var loginMode by remember { mutableStateOf(LoginMode.Password) }
-    var email by remember { mutableStateOf("") }
+    var loginMode by rememberSaveable { mutableStateOf(LoginMode.Password) }
+    var email by rememberSaveable { mutableStateOf("") }
+    // Keep password & verification credentials out of saved-instance state
     var password by remember { mutableStateOf("") }
     var verificationCode by remember { mutableStateOf("") }
     var verificationToken by remember { mutableStateOf("") }
@@ -133,20 +136,9 @@ fun LoginScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {},
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.back),
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
-                ),
+            SrtTopBar(
+                title = "",
+                onBack = onNavigateBack,
             )
         },
     ) { innerPadding ->
@@ -155,8 +147,9 @@ fun LoginScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .imePadding()
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = SrtDimens.ScreenHorizontal, vertical = 16.dp),
+                .padding(horizontal = SrtDimens.ScreenHorizontal, vertical = 12.dp),
             horizontalAlignment = Alignment.Start,
         ) {
             AuthScreenHeader(
@@ -164,14 +157,9 @@ fun LoginScreen(
                 description = stringResource(R.string.auth_system),
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = SrtShapes.Card,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            SrtCard {
                 Column(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -196,62 +184,83 @@ fun LoginScreen(
                         ),
                     )
 
-                    if (loginMode == LoginMode.Password) {
-                        Column {
-                            SensePasswordField(
-                                value = password,
+                    val reducedMotion = rememberReducedMotion()
+                    AnimatedContent(
+                        targetState = loginMode,
+                        transitionSpec = {
+                            if (reducedMotion) {
+                                (fadeIn(tween(0)) togetherWith fadeOut(tween(0)))
+                                    .using(SizeTransform(clip = false) { _, _ -> tween(0) })
+                            } else {
+                                val toCode = targetState == LoginMode.VerificationCode
+                                val enterSlide = if (toCode) { w: Int -> w / 10 } else { w: Int -> -w / 10 }
+                                val exitSlide = if (toCode) { w: Int -> -w / 14 } else { w: Int -> w / 14 }
+                                (fadeIn(tween(180, easing = SrtMotion.EmphasizedDecelerateEasing)) +
+                                    slideInHorizontally(tween(210, easing = SrtMotion.EmphasizedDecelerateEasing), enterSlide)) togetherWith
+                                    (fadeOut(tween(120, easing = SrtMotion.EmphasizedAccelerateEasing)) +
+                                        slideOutHorizontally(tween(160, easing = SrtMotion.EmphasizedAccelerateEasing), exitSlide)) using
+                                    SizeTransform(clip = false) { _, _ -> SrtMotion.SizeSpring }
+                            }
+                        },
+                        label = "login-mode-fields",
+                    ) { mode ->
+                        if (mode == LoginMode.Password) {
+                            Column {
+                                SensePasswordField(
+                                    value = password,
+                                    onValueChange = {
+                                        password = it
+                                        passwordError = null
+                                    },
+                                    label = stringResource(R.string.password),
+                                    errorText = passwordError,
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Password,
+                                        imeAction = ImeAction.Done,
+                                    ),
+                                )
+                                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                                    TextButton(
+                                        onClick = {
+                                            if (email.isBlank()) {
+                                                emailError = context.getString(R.string.enter_email_first)
+                                            } else {
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.forgot_password_hint),
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
+                                            }
+                                        },
+                                    ) {
+                                        Text(stringResource(R.string.forgot_password), style = SrtTypography.LabelSm)
+                                    }
+                                }
+                            }
+                        } else {
+                            SenseVerificationCodeField(
+                                value = verificationCode,
                                 onValueChange = {
-                                    password = it
-                                    passwordError = null
+                                    verificationCode = it
+                                    codeError = null
                                 },
-                                label = stringResource(R.string.password),
-                                errorText = passwordError,
+                                label = stringResource(R.string.verification_code),
+                                onGetCodeClick = {
+                                    if (email.isNotBlank()) {
+                                        viewModel.sendVerificationCode(email.trim())
+                                    } else {
+                                        emailError = context.getString(R.string.enter_email_first)
+                                    }
+                                },
+                                isGetCodeEnabled = authState !is AuthState.Loading,
+                                countdownSeconds = countdownSeconds,
+                                errorText = codeError,
                                 keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Password,
+                                    keyboardType = KeyboardType.Number,
                                     imeAction = ImeAction.Done,
                                 ),
                             )
-                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                                TextButton(
-                                    onClick = {
-                                        if (email.isBlank()) {
-                                            emailError = context.getString(R.string.enter_email_first)
-                                        } else {
-                                            Toast.makeText(
-                                                context,
-                                                context.getString(R.string.forgot_password_hint),
-                                                Toast.LENGTH_LONG,
-                                            ).show()
-                                        }
-                                    },
-                                ) {
-                                    Text(stringResource(R.string.forgot_password))
-                                }
-                            }
                         }
-                    } else {
-                        SenseVerificationCodeField(
-                            value = verificationCode,
-                            onValueChange = {
-                                verificationCode = it
-                                codeError = null
-                            },
-                            label = stringResource(R.string.verification_code),
-                            onGetCodeClick = {
-                                if (email.isNotBlank()) {
-                                    viewModel.sendVerificationCode(email.trim())
-                                } else {
-                                    emailError = context.getString(R.string.enter_email_first)
-                                }
-                            },
-                            isGetCodeEnabled = authState !is AuthState.Loading,
-                            countdownSeconds = countdownSeconds,
-                            errorText = codeError,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Number,
-                                imeAction = ImeAction.Done,
-                            ),
-                        )
                     }
 
                     val submitInteraction = remember { MutableInteractionSource() }
@@ -285,25 +294,35 @@ fun LoginScreen(
                             }
                         },
                         interactionSource = submitInteraction,
+                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(SrtDimens.ButtonHeight)
+                            .heightIn(min = SrtDimens.MinTouchTarget)
                             .pressBounce(submitInteraction),
                         shape = SrtShapes.Button,
                         enabled = authState !is AuthState.Loading,
                     ) {
-                        if (authState is AuthState.Loading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Text(
-                                text = stringResource(R.string.sign_in),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                        AnimatedContent(
+                            targetState = authState is AuthState.Loading,
+                            transitionSpec = {
+                                (fadeIn(tween(140)) + scaleIn(initialScale = 0.85f, animationSpec = SrtMotion.SnappySpring)) togetherWith
+                                    fadeOut(tween(100))
+                            },
+                            label = "login-submit-state",
+                        ) { loading ->
+                            if (loading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.sign_in),
+                                    style = SrtTypography.LabelMd,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
                 }
@@ -312,17 +331,21 @@ fun LoginScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 18.dp),
+                    .padding(top = 16.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = stringResource(R.string.new_to_luminary),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = SrtTypography.BodySm,
                 )
                 TextButton(onClick = onNavigateToRegister) {
-                    Text(stringResource(R.string.create_account), fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = stringResource(R.string.create_account),
+                        style = SrtTypography.LabelMd,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }
@@ -341,8 +364,7 @@ internal fun AuthScreenHeader(
         Text(
             text = stringResource(R.string.app_name),
             color = MaterialTheme.colorScheme.onPrimaryContainer,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
+            style = SrtTypography.LabelSm,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
         )
     }
@@ -350,74 +372,24 @@ internal fun AuthScreenHeader(
     Text(
         text = title,
         color = MaterialTheme.colorScheme.onBackground,
-        style = MaterialTheme.typography.headlineLarge,
-        fontWeight = FontWeight.Bold,
+        style = SrtTypography.HeadlineLg,
     )
     Text(
         text = description,
         modifier = Modifier.padding(top = 6.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium,
+        style = SrtTypography.BodyMd,
     )
 }
 
 @Composable
 fun AuthModeToggle(loginMode: LoginMode, onModeChange: (LoginMode) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        AuthModeButton(
-            label = stringResource(R.string.password),
-            active = loginMode == LoginMode.Password,
-            modifier = Modifier.weight(1f),
-            onClick = { onModeChange(LoginMode.Password) },
-        )
-        AuthModeButton(
-            label = stringResource(R.string.verification_code),
-            active = loginMode == LoginMode.VerificationCode,
-            modifier = Modifier.weight(1f),
-            onClick = { onModeChange(LoginMode.VerificationCode) },
-        )
-    }
-}
-
-@Composable
-fun AuthModeButton(
-    label: String,
-    active: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val containerColor by animateColorAsState(
-        targetValue = if (active) MaterialTheme.colorScheme.surface else Color.Transparent,
-        label = "auth-mode-bg",
+    SrtSegmentedControl(
+        options = listOf(
+            LoginMode.Password to stringResource(R.string.password),
+            LoginMode.VerificationCode to stringResource(R.string.verification_code),
+        ),
+        selected = loginMode,
+        onSelect = onModeChange,
     )
-    Surface(
-        modifier = modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .clickable(onClick = onClick),
-        color = containerColor,
-        shape = RoundedCornerShape(9.dp),
-        tonalElevation = if (active) 2.dp else 0.dp,
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                color = if (active) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
 }
