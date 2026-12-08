@@ -1,144 +1,233 @@
+<div align="center">
+
 # Lightweight-SRT
 
-基于多教师知识蒸馏与全离线 ONNX 推理的移动端实时连续手语识别与翻译系统（CSL-Daily + Android）。
+**100% Offline, Real-Time Chinese Sign Language Recognition & Translation on Android**
 
-## 1. 项目概览
+*CameraX + MediaPipe Holistic (77-pt 3D Skeleton) → XNNPACK INT8 ST-GCN/Conformer → Blank-Skip CTC + INT8 GlossLM MBR → Offline Chinese T5*
 
-本项目面向移动设备端侧离线部署场景，构建了一套完整的**实时连续手语识别（CSLR）与自然中文翻译（SLT）**端到端系统：
+[![Release](https://img.shields.io/github/v/tag/gfddmw/Lightweight-SRT?label=release&color=2563EB)](https://github.com/gfddmw/Lightweight-SRT/releases)
+[![Stars](https://img.shields.io/github/stars/gfddmw/Lightweight-SRT?style=flat&color=F59E0B)](https://github.com/gfddmw/Lightweight-SRT/stargazers)
+[![Android](https://img.shields.io/badge/Android-API%2024%2B-3DDC84?logo=android&logoColor=white)](./android)
+[![Runtime](https://img.shields.io/badge/ONNX%20Runtime-Mobile%20XNNPACK%20INT8-005CED?logo=onnx&logoColor=white)](./android/app/src/main/java/com/example/srt_app/ml)
+[![Dataset](https://img.shields.io/badge/Benchmark-CSL--Daily-F97316)](https://ustc-slr.github.io/datasets/2021_csl_daily/)
 
-- **骨架前端（零视觉上传、低隐私风险）**：Android CameraX + MediaPipe Holistic 提取 **77 点 3D 骨架序列** `[1, 3, T, 77, 1]`（双手 + 躯干 + 关键面部点）。
-- **连续手语声学识别模型**：`FourPartMultiStreamSTGCN` + 3 层 Transformer/Conformer 序列头（`30.83M` 参数），通过多教师知识蒸馏与同轨迹权重平均（`ema_bn` Trajectory Soup）训练，导出为 **ONNX Runtime Mobile FP16（`47.19 MiB`）**。
-- **端侧 Pocket Gloss LM + MBR 重打分**：轻量 3 层 Causal Transformer `NeuralGlossLM`（**FP16 ONNX，`4.87 MiB`**），在 CTC Prefix Beam Search 产出的 `N=16` 候选上执行**最小贝叶斯风险（MBR）重打分**，与 Python 端数学 bit-for-bit 对齐。
-- **全离线 Gloss → 自然中文句级翻译**：缓存式 Encoder-Decoder INT8 量化 Chinese T5（**`96.47 MiB`**，`beam=2`）配合确定性 `CriticalSentenceGuard` 关键事实一致性护栏（覆盖数字、否定、人称、时间与基础论元角色）。
+**English** | [简体中文](./README_zh.md)
+
+[Download APK (Releases)](https://github.com/gfddmw/Lightweight-SRT/releases) · [Architecture](#-system-architecture) · [Real-Device Benchmarks](#-real-device-benchmarks) · [Quick Start](#-quick-start) · [Roadmap](#-roadmap)
+
+</div>
+
+---
+
+## 🎥 Live Demo
+
+> **Zero cloud upload · Zero API key · Privacy-first 3D skeleton pipeline · ~138 ms acoustic inference on phone**
+
+<div align="center">
+  <img src="./docs/assets/demo.gif" alt="Lightweight-SRT Real-Time Offline Chinese Sign Language Recognition & Translation Demo" width="760" />
+  <br/>
+  <sub><i>End-to-end showcase using real CSL-Daily <code>.mp4</code> videos, real 77-point 3D skeletons, real <code>vivo V2528A</code> XNNPACK INT8 predictions, and bundled INT8 Chinese T5 outputs.</i></sub>
+</div>
+
+<br/>
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center"><img src="./docs/assets/screen_profile.png" alt="Offline Personal Communication Card" width="230" /><br/><sub><b>Offline Communication Card (No Login)</b></sub></td>
+      <td align="center"><img src="./docs/assets/screen_f2f.png" alt="Face-to-Face Large Display & TTS" width="230" /><br/><sub><b>Face-to-Face Sheet (180° Flip & TTS)</b></sub></td>
+      <td align="center"><img src="./docs/assets/screen_settings.png" alt="Offline Settings & Hand Tracking Controls" width="230" /><br/><sub><b>Offline Mode & Hand Tracking Controls</b></sub></td>
+    </tr>
+  </table>
+</div>
+
+---
+
+## ✨ Why Lightweight-SRT?
+
+Most academic sign language translation (SLT) repos rely on multi-GPU RGB video backbones that cannot run on a smartphone without cloud streaming. **Lightweight-SRT** is engineered end-to-end for **completely offline mobile deployment**:
+
+- **Zero-Cloud Privacy by Design**: Never uploads camera video. Extracts only a **77-point 3D holistic skeleton** (`9 body + 21 left hand + 21 right hand + 26 face`) via Android MediaPipe Holistic.
+- **Zero-Retraining ONNX Graph Surgery + Static INT8 QDQ**: Vectorized holistic bone computation, full 33-layer BatchNorm folding, 30 Einsums rewritten into a single 2D MatMul GCN, and per-channel static INT8 QDQ quantization shrink the acoustic recognizer from `47.19 MiB` FP16 → **`29.84 MiB` INT8** with **XNNPACK EP** acceleration.
+- **Real-Camera Domain Alignment (`LiveSkeletonCanonicalizer`)**: Portrait upright rotation (`90°/270°`), 1:1 isotropic aspect recovery, shoulder-box canonical framing aligned to CSL-Daily, bidirectional missing-part gap interpolation, and zero-EMA jitter-free motion preservation.
+- **Snappy Stop-Signing-to-Text UX**: `80 ms` speculative decoding, `180 ms` hands-dropped / `280 ms` hold-still finalization, static tail-frame freeze, blank-frame skipping (`P(blank) ≥ 0.995`) in CTC Prefix Beam Search, and sub-ms Greedy CTC live previews.
+- **Full Offline Gloss → Natural Chinese Sentence**: Paired with an on-device **INT8 Pocket NeuralGlossLM (`3.49 MiB`)** for N-best MBR rescoring and a zero-copy KV-cached **INT8 Chinese T5 (`96.48 MiB`)** protected by `CriticalSentenceGuard` (verifies numbers, negation, pronouns, time, and core arguments).
+
+---
+
+## 📦 Download & Try on Android
+
+> [!TIP]
+> Want to try it in 30 seconds without compiling? Grab the prebuilt APK from [**GitHub Releases (`v0.9.0-android-int8-xnnpack`)**](https://github.com/gfddmw/Lightweight-SRT/releases), install on any **Android 7.0+ (API 24+)** phone, switch on Airplane Mode if you like, and sign in front of the camera.
+
+---
+
+## 🏗 System Architecture
 
 ```mermaid
 flowchart LR
-    A["CameraX + MediaPipe Holistic<br/>77 点 3D 骨架 [1,3,T,77,1]"] --> B["声学单模型 ONNX FP16<br/>D5 Trajectory Soup (47.19 MiB)"]
-    B --> C["CTC Prefix Beam Search<br/>T=1.75, b=-0.40, beam=16, N-best=16"]
-    C --> D["Pocket NeuralGlossLM ONNX FP16<br/>N-best MBR 重打分 (4.87 MiB)"]
-    D --> E["Chinese T5 INT8 ONNX<br/>Encoder + Cached Decoder (96.47 MiB)"]
-    E --> F["CriticalSentenceGuard<br/>关键事实一致性校验 → 中文译文"]
+    A["CameraX + MediaPipe Holistic 1.0<br/>77-pt 3D Skeleton [1, 3, T, 77, 1]"] --> B["LiveSkeletonCanonicalizer<br/>Upright + Aspect + Shoulder Framing"]
+    B --> C["Acoustic ST-GCN + Conformer3<br/>ONNX XNNPACK INT8 QDQ (29.84 MiB)"]
+    C --> D["Blank-Skip CTC Prefix Beam<br/>T=1.75, b=-0.40, beam=16, N=16"]
+    D --> E["Pocket NeuralGlossLM<br/>ONNX INT8 MBR Rescoring (3.49 MiB)"]
+    E --> F["Chinese T5 Seq2Seq<br/>ONNX INT8 KV-Cached (96.48 MiB)"]
+    F --> G["CriticalSentenceGuard<br/>Fact Consistency → Natural Chinese"]
+```
+
+### Bundled On-Device Assets (Zero-Copy Uncompressed `mmap`)
+
+All models are stored uncompressed (`noCompress`) in the APK and memory-mapped directly by **ONNX Runtime Mobile 1.20.0** (zero duplicate copies in `filesDir`, legacy PyTorch Lite completely removed):
+
+| Asset (`android/app/src/main/assets/`) | Precision / Format | Size | Runtime / EP | Role |
+| :--- | :--- | ---: | :--- | :--- |
+| `csl_daily_holistic77_conformer3_d7v2_int8_qdq.onnx` | Static Per-Channel INT8 QDQ | **29.84 MiB** | ORT Mobile + **XNNPACK** | Continuous SLR Acoustic Model |
+| `gloss_lm_int8.onnx` | INT8 3-Layer Causal Transformer | **3.49 MiB** | ORT Mobile CPU | N-best MBR Gloss Rescorer |
+| `gloss_sentence_encoder_int8.onnx` + `decoder_int8.onnx` | INT8 MatMul + FP16 Embeddings | **96.48 MiB** | ORT Mobile CPU (KV-Cached) | Offline Gloss → Chinese T5 |
+| `holistic_landmarker.task` (`holisticCanary`) | MediaPipe Vision Task | **13.05 MiB** | MediaPipe Tasks 1.0.0 | Single-Pass 77-pt Holistic Extractor |
+
+---
+
+## 📊 Real-Device Benchmarks
+
+### 1. On-Device End-to-End 50 Real `.mp4` Video Evaluation (`vivo V2528A`, Snapdragon 8s Gen 3)
+
+Evaluated directly on-device via Android instrumentation on the first **50 real `.mp4` videos** from CSL-Daily Dev (`275` reference gloss tokens, `100%` completion / `0` failures, verified `ep=xnnpack` & `lm_active=true` on all 50 clips via `SRTPerf`):
+
+| Pipeline (Exact Same 50 Dev `.mp4` Clips, `N = 275`) | WER ↓ | Word Acc (`1 - WER`) ↑ | Word Hit (`1 - (S+D)/N`) ↑ | `S / D / I` | Exact Sentences |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **On-Device Full Video Pipeline** (Android MediaPipe Holistic 15 FPS → XNNPACK INT8 QDQ + INT8 GlossLM MBR) | **29.45%** | **70.55%** | **72.36%** | `43 / 33 / 5` | **10 / 50 (20.0%)** |
+| **PC Offline Skeleton Oracle** (30 FPS Python `skeletons77` → Same INT8 QDQ + INT8 GlossLM MBR) | **25.09%** | **74.91%** | **75.64%** | `39 / 28 / 2` | **13 / 50 (26.0%)** |
+
+- **Only `+4.36 pp` WER gap** from raw `.mp4` decoding + mobile MediaPipe Holistic to offline PC skeleton extraction, with **`0` handedness conflicts** across all 50 clips and `37/50 (74%)` clips achieving `WER ≤ 34%`.
+
+#### On-Device Inference Latency (`vivo V2528A`, median clip `4.43 s` / `133` resampled frames)
+
+| Stage | Median (p50) | Mean | Min – Max |
+| :--- | ---: | ---: | ---: |
+| **Acoustic Forward (`XNNPACK INT8 QDQ`)** | **138.5 ms** | 156.8 ms | `64 – 325 ms` |
+| **GlossLM INT8 MBR Rescoring** | **5.0 ms** | 5.0 ms | `2 – 11 ms` |
+| **Total Model Inference (Acoustic + CTC Beam + LM)** | **195.5 ms** | 214.4 ms | `83 – 480 ms` |
+| **Live Camera Short Utterance (`<60` frames, speculative hit)** | **86 ms** (`0–1 ms` post-endpoint) | — | — |
+
+> *Note: The 50-video timing above was captured before adding blank-frame skipping (`P(blank) ≥ 0.995`) in `CtcPrefixBeamDecoder.kt`, which further reduces `decode_ms` (`37.5 ms` p50 before skip).*
+
+---
+
+### 2. Full CSL-Daily Benchmarks (Dev-1077 INT8 & Blind Test-1176)
+
+#### Dev-1077 Static INT8 QDQ Deployment Verification
+
+| Deployed Model (`1,077` Dev sentences) | Dev-1077 WER ↓ | Word Acc ↑ | `S / D / I` | Exact | Desktop 4T Latency |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Pure Acoustic INT8 QDQ (`29.84 MiB`) | `35.42%` | `64.58%` | `1,821 / 852 / 222` | `110` | `87.9 ms` |
+| **INT8 QDQ + INT8 GlossLM MBR (`+3.49 MiB`)** | **`35.35%`** | **`64.65%`** | `1,807 / 876 / 206` | **`111`** | `87.9 + 2.94 ms` |
+
+#### Frozen Blind Test-1176 End-to-End Translation (Zero Test Tuning, `1,176` sentences / `9,002` gloss tokens)
+
+| System (FP16 Reference, Frozen OOF Decoding) | Test WER ↓ | Raw BLEU-4 ↑ | Raw ROUGE-L ↑ | Guard Pass ↑ |
+| :--- | :---: | :---: | :---: | :---: |
+| Stage D5 Single Baseline (`beam=10`) | `34.08%` | `19.03` | `49.31` | `83.59%` (`983`) |
+| D5 Trajectory Soup (`ema_bn`) | `33.71%` | — | — | — |
+| **Soup + Pocket ONNX GlossLM MBR** | **`33.50%`** (`-0.58 pp`, `P_imp=99.95%`) | **`19.35`** | **`49.69`** | **`84.18%` (`990`)** |
+| Gold Gloss Upper Bound (T5 INT8 `beam=2`) | `0.00%` | `28.76` | `61.00` | `85.63%` (`1,007`) |
+
+---
+
+## 🚀 Quick Start
+
+### 1. Build & Test the Android App
+
+Requirements: **JDK 17+**, **Android SDK (compileSdk 35)**, **Gradle 8.13**.
+
+```bash
+cd android
+
+# Run all JVM unit tests (decoder, canonicalizer, endpoint detector, assets, UI)
+gradle testHolisticCanaryDebugUnitTest
+
+# Build Debug APK (holisticCanary is the default single-pass Holistic flavor)
+gradle assembleHolisticCanaryDebug
+
+# Install onto a connected Android device
+adb install -r app/build/outputs/apk/holisticCanary/debug/app-holisticCanary-debug.apk
+```
+
+### 2. Python Quantization, Evaluation & On-Device Video Harness
+
+Requirements: **Python 3.10+**, `torch`, `onnx`, `onnxruntime`, `numpy`, `scipy`, `pytest`, `pyyaml`.
+
+```bash
+pip install torch torchvision onnx onnxruntime numpy scipy pytest pyyaml
+
+# 1. Run Python unit tests (INT8 graph surgery, UltraLightCSLR, GlossLM, backend security)
+python -m pytest tests/test_fast_onnx_and_ultralight.py tests/test_neural_gloss_lm_onnx.py tests/test_trajectory_soup.py -q
+
+# 2. Export zero-retraining static INT8 QDQ acoustic ONNX from a trained checkpoint
+python scripts/deploy/fast_acoustic_onnx.py --checkpoint <best_model_by_dev_wer.pt> --output-dir output/stage_d7v2_fast_int8_onnx
+
+# 3. Evaluate INT8 QDQ + INT8 GlossLM MBR on full CSL-Daily Dev-1077
+python scripts/evaluation/evaluate_fast_onnx_dev.py
+
+# 4. Run real .mp4 on-device video evaluation over ADB
+python scripts/evaluation/run_android_csl_daily_evaluation.py \
+  --mode video --split dev --limit 50 --batch-size 5 \
+  --front-end holistic_canary --evaluation-semantics quality_whole_clip \
+  --video-sequence-mode whole_clip_aligned --video-target-fps 15 \
+  --video-pose-interval 1 --video-face-interval 1
 ```
 
 ---
 
-## 2. 核心实测结果（CSL-Daily Blind Test-1176）
-
-所有超参数均严格在 **Dev-1077 两阶段解耦严格 Nested 2-Fold OOF** 上冻结，**零 Test 调参**，并在 CSL-Daily 盲测集（`1,176` 句 / `9,002` gloss tokens / `17,323` 中文字符）上一次性冻结评测。
-
-### 2.1 连续手语识别（Gloss WER）
-
-| 系统口径 | Test-1176 WER | 错误词数 (`9,002`) | `S / D / I` | 全对句 | 相对基线变化 (95% CI, `P_imp`) |
-|:---|---:|---:|---:|---:|:---|
-| 现网单模型基线（Stage D5, `beam=10`） | `34.08%` | `3,068` | `1,949 / 854 / 265` | `143` | 基准锚点 |
-| **D5 Trajectory Soup（纯声学单模型）** | **`33.71%`** | `3,035` (`-33`) | `1,955 / 789 / 291` | `152` | **`-0.37 pp`** (`[-0.70, -0.03]`, `98.38%`) |
-| **Soup + Pocket ONNX Gloss LM MBR** | **`33.50%`** | **`3,016` (`-52`)** | `1,936 / 814 / 266` | **`156`** | **`-0.58 pp`** (`[-0.92, -0.24]`, **`99.95%`**) |
-
-> 冻结解码配置：`temperature=1.75`, `blank_bias=-0.40`, `beam_width=16`, `token_top_k=12`；Pocket Gloss LM MBR：`nbest_size=16`, `lm_weight=0.025`, `word_bonus=0.10`, `posterior_scale=0.50`。
-
-### 2.2 全链路端到端中文翻译（接入 APK 内置 T5 INT8 ONNX，`beam=2`）
-
-使用与 Android 端完全一致的 `ChineseT5Tokenizer`（已通过 12/12 无候选 fixture 精确对齐校验）和 APK 打包的 `gloss_sentence_encoder_int8.onnx` / `gloss_sentence_decoder_int8.onnx` 在 Test-1176 上联合评测：
-
-| 上游输入口径 | Raw BLEU-1 / 2 / 3 / 4 | Raw ROUGE-L | Raw CER | Guard 通过率 (`1,176`) | Guarded BLEU-4 / ROUGE-L | 句级耗时（桌面 4T 均值） |
-|:---|---:|---:|---:|---:|---:|---:|
-| D5 基线（`34.08%` WER） | `46.63 / 34.69 / 25.31 / 19.03` | `49.31` | `65.84%` | `83.59%` (`983`) | `15.34 / 42.19` | `29.1 ms` |
-| **Soup + Pocket LM MBR（`33.50%` WER）** | **`46.86 / 34.99 / 25.64 / 19.35`** | **`49.69`** | **`65.45%`** | **`84.18%` (`990`)** | **`15.64 / 42.50`** | **`29.9 ms`** |
-| Gold Gloss（真实标注上界） | `57.94 / 45.86 / 35.85 / 28.76` | `61.00` | `54.44%` | `85.63%` (`1,007`) | `24.02 / 53.18` | `32.0 ms` |
-
-- 相比旧 D5 链路，端到端 RAW 字符错误率再降 **`-0.39 pp`**（`-67` 字符编辑错误，`147` 句改善 vs `112` 句退化，`P_imp = 91.90%`），BLEU-4 提升 **`+0.32`**，ROUGE-L 提升 **`+0.38`**，Guard 通过句增加 **`+7` 句**。
-
-### 2.3 Android 端侧打包资产（零压缩 `STORED` 直接 `mmap`）
-
-| 端侧资产（`android/app/src/main/assets/`） | 精度/格式 | 体积 | 桌面 4 线程推理均值 | 一致性校验 |
-|:---|:---|---:|---:|:---|
-| `csl_daily_holistic77_conformer3_d7v2_fp16.onnx` | FP16 权重 / FP32 I/O | `47.19 MiB` | `209.2 ms`（Test-20） | Test-20 贪心 `0/20` 差异 |
-| `gloss_lm_fp16.onnx` | FP16 Causal Transformer | `4.87 MiB` | `5.48 ms`（N=16） | N-best=16 最大差 `1.11e-2` |
-| `gloss_sentence_encoder_int8.onnx` + `decoder_int8.onnx` | INT8 MatMul + FP16 Emb | `96.47 MiB` | `29.9 ms`（`beam=2`） | FP32 精确对齐 `24/24` |
-| `holistic_landmarker.task`（`holisticCanary` flavor） | MediaPipe Task | `13.05 MiB` | 实时 15–24 FPS | 77 点标准拓扑 |
-
----
-
-## 3. 项目目录结构
+## 📁 Repository Structure
 
 ```text
 Lightweight-SRT/
 ├── android/
 │   ├── app/
-│   │   ├── src/main/assets/                 # 端侧 ONNX 模型、词表与 manifest
+│   │   ├── src/main/assets/                 # Bundled INT8 ONNX models (acoustic, GlossLM, T5), vocabs & manifests
+│   │   ├── src/holisticCanary/assets/       # MediaPipe holistic_landmarker.task
 │   │   ├── src/main/java/com/example/srt_app/
-│   │   │   ├── camera/                      # CameraX 采集与帧调度
-│   │   │   ├── ml/                          # ONNX 声学/GlossLM/T5 引擎、CTC/MBR 解码、语义护栏
-│   │   │   ├── ui/                          # Jetpack Compose 界面与 ViewModel
-│   │   │   └── utils/                       # 认证、设置与 OSS 客户端
-│   │   ├── src/test/                        # 190 项 JVM 单元测试（解码/MBR/Tokenizer/合约）
-│   │   └── src/androidTest/                 # 真机延迟、精度与 UI 仪器测试
-│   └── aliyun_backend/                      # 阿里云函数后端（加盐哈希、签名 JWT、防越权校验）
-├── configs/                                 # 训练与模型配置
-├── data/                                    # CSL-Daily / 合约测试集元数据
-├── docs/                                    # 架构设计与实验规划文档
+│   │   │   ├── camera/                      # CameraX capture & frame scheduling
+│   │   │   ├── ml/                          # ONNX XNNPACK backends, blank-skip CTC, MBR, LiveSkeletonCanonicalizer, Guard
+│   │   │   ├── ui/                          # Jetpack Compose UI, design tokens, FaceToFaceSheet, SkeletonOverlaySmoother
+│   │   │   └── utils/                       # Settings, DataStore & auth helpers
+│   │   ├── src/test/                        # JVM unit tests
+│   │   └── src/androidTest/                 # On-device MP4 video eval & UI instrumentation tests
+│   ├── DESIGN.md & design-system/           # Design tokens (DTCG JSON / CSS / Compose generator)
+│   └── aliyun_backend/                      # Optional hardened cloud auth backend (salted hash, JWT, IDOR checks)
+├── configs/                                 # Training & model YAML configs
+├── docs/                                    # Architecture notes & evaluation specs
 ├── scripts/
-│   ├── deploy/                              # ONNX 导出脚本（声学、NeuralGlossLM、Chinese T5）
-│   ├── evaluation/                          # Trajectory Soup、Nested OOF、冻结盲测与端到端 T5 评测
-│   ├── feature_extraction/                  # 骨架提取与多教师缓存构建
-│   └── train/                               # 蒸馏训练与流水线调度脚本
+│   ├── deploy/                              # INT8 graph surgery, GlossLM, T5 & UltraLightCSLR ONNX exporters
+│   ├── evaluation/                          # Dev/Test evaluators, Trajectory Soup, ADB on-device video runner
+│   ├── feature_extraction/                  # 77-pt skeleton extraction & multi-teacher cache builders
+│   └── train/                               # Knowledge distillation & UltraLightCSLR training pipelines
 ├── src/
-│   ├── common/                              # 数据集、增强、教师缓存与词表工具
-│   ├── student_model/                       # ST-GCN / Conformer / 蒸馏损失 / CTC & MBR 评估
-│   └── teacher_model/                       # 教师模型定义与历史 WLASL I3D 模块
-└── tests/                                   # Python 单元测试（蒸馏、缓存、解码、安全后端）
+│   ├── common/                              # Dataset loaders, augmentations & vocabulary utilities
+│   ├── student_model/                       # ST-GCN / Conformer / UltraLightCSLR / CTC & MBR decoders
+│   └── teacher_model/                       # Teacher definitions & legacy WLASL I3D reference
+└── tests/                                   # Python test suite
 ```
 
 ---
 
-## 4. 快速开始与复现指南
+## 🗺 Roadmap
 
-### 4.1 Python 训练与评测环境
-
-推荐使用 Python 3.10+（CUDA 11.8/12.x），核心依赖：
-
-```bash
-pip install torch torchvision onnx onnxruntime numpy scipy pytest pyyaml
-```
-
-常用验证与评测命令：
-
-```bash
-# 1. 运行 Python 核心单元测试（含后端安全、Trajectory Soup、ONNX LM、蒸馏与评测流水线）
-python -m pytest tests/test_aliyun_backend_security.py tests/test_trajectory_soup.py tests/test_neural_gloss_lm_onnx.py tests/test_stage_d7_pipeline.py -q
-
-# 2. 同轨迹 Checkpoint Soup（ema_bn 模式，Dev-1077 严格 2-Fold OOF）
-python scripts/evaluation/run_trajectory_soup.py --work-dir <run_work_dir> --top-k 5 --bn-mode ema_bn --output-dir <out_dir>
-
-# 3. 导出端侧 Pocket NeuralGlossLM (FP16 / INT8 ONNX)
-python scripts/deploy/export_neural_gloss_lm_onnx.py --output-dir output/stage_d7_p1_gloss_lm_onnx
-
-# 4. 导出声学模型与 T5 ONNX
-python scripts/deploy/export_onnx_models.py --recognizer-checkpoint <ckpt.pt> --recognizer-stem csl_daily_holistic77_conformer3_d7v2 --recognizer-only
-
-# 5. 运行 Test-1176 全链路端到端中文翻译评测（APK 内置 T5 INT8 ONNX）
-python scripts/evaluation/evaluate_end_to_end_t5_onnx_test.py
-```
-
-### 4.2 Android 构建与单元测试
-
-Android 工程使用 Gradle 8.13 + Kotlin + Jetpack Compose，包含 `holisticCanary`（默认，单任务 Holistic）与 `threeTasks`（三任务回退）两个前端 Flavor：
-
-```bash
-cd android
-
-# 运行全量 JVM 单元测试（48 suites / 190 tests）
-gradle testHolisticCanaryDebugUnitTest
-
-# 构建 Debug APK
-gradle assembleHolisticCanaryDebug
-
-# 构建开启 R8 混淆与资源压缩的 Release APK
-gradle assembleHolisticCanaryRelease
-```
+- [x] Multi-teacher distillation + Trajectory Soup + Pocket GlossLM MBR (`33.50%` Blind Test-1176 WER)
+- [x] Zero-retraining ONNX graph surgery + static per-channel INT8 QDQ (`29.84 MiB`) + XNNPACK EP (`138.5 ms` phone p50)
+- [x] Real-camera `LiveSkeletonCanonicalizer` + blank-skip CTC decoder + pure ONNX Runtime Mobile cleanup (`v0.9.0`)
+- [x] 50-video real `.mp4` on-device benchmark (`29.45%` WER, `0` failures)
+- [ ] Publish prebuilt `arm64-v8a` split Release APK (`~100 MiB` target via ABI split + T5 INT4/distillation)
+- [ ] On-screen framing guide & live hand-tracking quality indicator
+- [ ] Resume `UltraLightCSLR` student distillation (`< 25 ms` acoustic forward & `~5 MiB` model size)
+- [ ] Real-time wall-clock `endpoint` replay benchmark + real-world smartphone test set
 
 ---
 
-## 5. 历史模块说明
+## 🙏 Acknowledgments
 
-仓库仍保留早期 **WLASL2000 孤立词识别**（I3D 教师 → ST-GCN / Shift-GCN + 结构化剪枝）的训练与剪枝脚本（`src/student_model/distillation/`、`scripts/deploy/prune_student_model.py`、`configs/student/st_gcn/wlasl2000/`），可供消融对比与历史实验复现。
+- [CSL-Daily Dataset](https://ustc-slr.github.io/datasets/2021_csl_daily/) for continuous Chinese Sign Language recognition and translation benchmarks.
+- [MediaPipe Tasks](https://developers.google.com/mediapipe) & [ONNX Runtime Mobile (XNNPACK)](https://onnxruntime.ai/) for cross-platform on-device inference.
+
+If **Lightweight-SRT** helps your research, accessibility project, or mobile AI deployment, please consider giving it a ⭐ **Star**!
