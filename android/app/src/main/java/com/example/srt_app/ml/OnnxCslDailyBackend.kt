@@ -63,7 +63,7 @@ internal class OnnxCslDailyBackend(
         private const val TAG = "OnnxCslDailyBackend"
         private const val PERF_TAG = "SRTPerf"
         private const val INPUT_NAME = "joints"
-        const val ONNX_MODEL_ASSET = "csl_daily_holistic77_conformer3_d7v2_fp16.onnx"
+        const val ONNX_MODEL_ASSET = "csl_daily_holistic77_conformer3_d7v2_int8_qdq.onnx"
         const val ONNX_MANIFEST_ASSET = "$ONNX_MODEL_ASSET.manifest.json"
 
         internal fun parseDecoderConfig(manifestObj: com.google.gson.JsonObject?): CtcDecoderConfig {
@@ -88,7 +88,7 @@ internal class OnnxCslDailyBackend(
         fun load(
             context: Context,
             threadCount: Int,
-            useXnnpack: Boolean = false,
+            useXnnpack: Boolean = true,
         ): OnnxCslDailyBackend {
             val startedAt = SystemClock.elapsedRealtime()
             val manifestObj = runCatching {

@@ -88,6 +88,50 @@ class CtcPrefixBeamDecoderTest {
         }
     }
 
+    @Test
+    fun `greedy preview decoder collapses duplicates respects blank bias and ignores out of range ids`() {
+        val result = decoder.decodeGreedy(dominantLogits(6, 0, 2, 2, 5, 2, 3, 5), timeSteps = 7, classCount = 6)
+        assertEquals(listOf(2, 2, 3), result.tokenIds)
+        assertEquals(1, result.alternatives.size)
+        assertEquals(listOf(2, 2, 3), result.alternatives.first().tokenIds)
+    }
+
+    @Test
+    fun `high-confidence blank-frame fast path preserves repeated tokens and matches reference`() {
+        val cslDecoder = CtcPrefixBeamDecoder(CSL_DAILY_DECODER_CONFIG)
+        val steps = 30
+        val classes = CSL_DAILY_CLASS_COUNT
+        // Background logits strongly suppressed so blank frames exceed P(blank) >= 0.995.
+        val logits = FloatArray(steps * classes) { -12.0f }
+        for (t in 0 until steps) {
+            logits[t * classes + CSL_DAILY_BLANK_ID] = 10.0f
+        }
+        // Inject two identical tokens (42) separated by high-confidence blank frames, plus a competing peak (99).
+        val activeSteps = mapOf(
+            4 to (42 to 12.0f),
+            5 to (42 to 11.5f),
+            15 to (42 to 12.5f),
+            22 to (99 to 12.0f),
+        )
+        for ((t, pair) in activeSteps) {
+            logits[t * classes + CSL_DAILY_BLANK_ID] = 1.0f
+            logits[t * classes + pair.first] = pair.second
+            logits[t * classes + 77] = pair.second - 2.0f
+        }
+
+        val fast = cslDecoder.decode(logits, steps, classes)
+        val ref = referenceDecode(logits, steps, classes, CSL_DAILY_DECODER_CONFIG)
+
+        assertEquals(listOf(42, 42, 99), fast.tokenIds)
+        assertEquals(ref.tokenIds, fast.tokenIds)
+        assertEquals(ref.confidence, fast.confidence, 1e-3f)
+        assertEquals(ref.alternatives.map { it.tokenIds }, fast.alternatives.map { it.tokenIds })
+        for (i in ref.alternatives.indices) {
+            assertEquals(ref.alternatives[i].logScore, fast.alternatives[i].logScore, 1e-2)
+            assertEquals(ref.alternatives[i].relativeWeight, fast.alternatives[i].relativeWeight, 1e-2f)
+        }
+    }
+
     private fun referenceDecode(
         logits: FloatArray,
         timeSteps: Int,

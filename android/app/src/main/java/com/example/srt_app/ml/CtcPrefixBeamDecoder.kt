@@ -83,10 +83,10 @@ internal class CtcPrefixBeamDecoder(
         }
     }
 
-    private data class ScoredBeam(
+    private class ScoredBeam(
         val prefix: PrefixKey,
         val score: BeamScore,
-        val total: Double,
+        var total: Double,
     )
 
     fun decode(
@@ -157,6 +157,20 @@ internal class CtcPrefixBeamDecoder(
             val blankAcoustic =
                 (logits[offset + blankId].toDouble() * invTemperature + blankBias) - logNormalizer
 
+            // Blank-frame fast path: when P(blank) >= 0.995 (i.e. all non-blank probabilities
+            // combined are <= 0.5%), every existing prefix stays unchanged in rank order and simply
+            // transitions to blank, avoiding O(beamWidth * topK) PrefixKey/Map allocations and sorting.
+            if (blankAcoustic >= BLANK_SKIP_LOG_PROB) {
+                for (b in 0 until activeBeams.size) {
+                    val beam = activeBeams[b]
+                    val nextBlank = beam.total + blankAcoustic
+                    beam.score.blank = nextBlank
+                    beam.score.nonBlank = NEGATIVE_INFINITY
+                    beam.total = nextBlank
+                }
+                continue
+            }
+
             nextMap.clear()
             for (b in 0 until activeBeams.size) {
                 val beam = activeBeams[b]
@@ -175,6 +189,7 @@ internal class CtcPrefixBeamDecoder(
                     val token = topIds[k]
                     if (token == blankId) continue
                     val acoustic = topRawScores[k] - logNormalizer
+                    if (acoustic < TOKEN_PRUNE_LOG_PROB) break
                     if (token == endToken) {
                         sameTarget.nonBlank = logAdd2(
                             sameTarget.nonBlank,
@@ -250,6 +265,56 @@ internal class CtcPrefixBeamDecoder(
         return CtcDecodeResult(alternatives[0].tokenIds, normalized, alternatives)
     }
 
+    /**
+     * Ultra-fast calibrated greedy CTC decoder for live preview windows.
+     *
+     * Avoids beam expansion, exp/ln normalization, and heap churn so transient previews
+     * finish in sub-millisecond time without blocking speculative/final decoding.
+     */
+    fun decodeGreedy(
+        logits: FloatArray,
+        timeSteps: Int,
+        classCount: Int,
+    ): CtcDecodeResult {
+        require(timeSteps > 0) { "timeSteps must be positive" }
+        require(classCount > config.blankId) { "blank id is outside class dimension" }
+        require(logits.size == timeSteps * classCount) {
+            "Expected ${timeSteps * classCount} logits, got ${logits.size}"
+        }
+
+        val invTemperature = 1.0f / config.temperature
+        val blankId = config.blankId
+        val blankBias = config.blankBias
+        val tokenMin = config.tokenMinId
+        val tokenMax = minOf(config.tokenMaxId, classCount - 1)
+
+        val collapsed = ArrayList<Int>(minOf(timeSteps, 16))
+        var prevId = -1
+        for (time in 0 until timeSteps) {
+            val offset = time * classCount
+            var bestId = blankId
+            var bestScore = logits[offset + blankId] * invTemperature + blankBias
+            for (token in tokenMin..tokenMax) {
+                if (token == blankId) continue
+                val score = logits[offset + token] * invTemperature
+                if (score > bestScore) {
+                    bestScore = score
+                    bestId = token
+                }
+            }
+            if (bestId != blankId && bestId != prevId) {
+                collapsed.add(bestId)
+            }
+            prevId = bestId
+        }
+        val alt = CtcDecodeAlternative(collapsed, 0.0, 1.0f)
+        return CtcDecodeResult(
+            tokenIds = collapsed,
+            confidence = if (collapsed.isEmpty()) 0.0f else 1.0f,
+            alternatives = listOf(alt),
+        )
+    }
+
     private fun LinkedHashMap<PrefixKey, BeamScore>.scoreFor(prefix: PrefixKey): BeamScore {
         var existing = this[prefix]
         if (existing == null) {
@@ -262,6 +327,10 @@ internal class CtcPrefixBeamDecoder(
     private companion object {
         const val NEGATIVE_INFINITY = Double.NEGATIVE_INFINITY
         const val EXP_CUTOFF = -35.0
+        // ln(0.995): when blank carries >= 99.5% probability mass, skip beam expansion in place.
+        const val BLANK_SKIP_LOG_PROB = -0.005012541823544286
+        // Prune tail top-K candidates whose probability mass is < ~6e-6 (exp(-12)).
+        const val TOKEN_PRUNE_LOG_PROB = -12.0
         val EMPTY_PREFIX = PrefixKey(IntArray(0), 1)
 
         fun logAdd2(a: Double, b: Double): Double {

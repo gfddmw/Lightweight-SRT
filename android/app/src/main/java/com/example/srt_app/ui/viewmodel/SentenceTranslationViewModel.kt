@@ -18,6 +18,7 @@ import com.example.srt_app.ml.SentenceTranslationConfig
 import com.example.srt_app.ml.SentenceTranslationController
 import com.example.srt_app.ml.SentenceTranslationException
 import com.example.srt_app.ml.StableTranslationPrefix
+import com.example.srt_app.ui.PartnerReplyTurn
 import com.example.srt_app.utils.SentenceTranslationSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
@@ -59,6 +60,9 @@ class SentenceTranslationViewModel(application: Application) : AndroidViewModel(
     val recognitionFailed = mutableRecognitionFailed.asStateFlow()
     private val mutableLiveGloss = MutableStateFlow("")
     val liveGloss = mutableLiveGloss.asStateFlow()
+    private val mutablePartnerReplies = MutableStateFlow<List<PartnerReplyTurn>>(emptyList())
+    val partnerReplies = mutablePartnerReplies.asStateFlow()
+    private var nextPartnerReplyId = 1L
     private val stablePrefix = StableTranslationPrefix()
 
     private val recognitionQueue = FinalRecognitionResultQueue(
@@ -117,7 +121,7 @@ class SentenceTranslationViewModel(application: Application) : AndroidViewModel(
 
     private fun launchPreview(utteranceId: Long, windowInput: FloatArray) {
         previewJob = viewModelScope.launch {
-            val result = runCatching { recognizer.translate(windowInput) }.getOrNull()
+            val result = runCatching { recognizer.translate(windowInput, previewMode = true) }.getOrNull()
             if (result != null && result.text.isNotBlank() && activeUtteranceId == utteranceId) {
                 val state = stablePrefix.observe(result.text)
                 val rendered = listOf(state.committedText, state.candidateText)
@@ -149,6 +153,8 @@ class SentenceTranslationViewModel(application: Application) : AndroidViewModel(
         if (speculativeUtteranceId == utteranceId && speculativeJob != null) return
         cancelSpeculativeInternal()
         pendingPreviewInput = null
+        previewJob?.cancel()
+        previewJob = null
         val gen = ++speculativeGeneration
         speculativeUtteranceId = utteranceId
         val previous = controller.state.value
@@ -286,11 +292,29 @@ class SentenceTranslationViewModel(application: Application) : AndroidViewModel(
 
     fun clearRecognitionNotice() { mutableRecognitionFailed.value = false }
 
+    /**
+     * Records a text chat message in a UI-only timeline anchored after the latest
+     * sentence entry ID, completely isolated from SentenceTranslationController.previousSentences.
+     */
+    fun addPartnerReply(text: String, fromFlippedSide: Boolean = false) {
+        val cleaned = text.trim()
+        if (cleaned.isEmpty()) return
+        val afterId = controller.state.value.lastOrNull()?.id
+        val turn = PartnerReplyTurn(
+            id = nextPartnerReplyId++,
+            text = cleaned,
+            afterEntryId = afterId,
+            fromFlippedSide = fromFlippedSide,
+        )
+        mutablePartnerReplies.value = mutablePartnerReplies.value + turn
+    }
+
     fun clearConversation() {
         cancelSpeculativeInternal()
         clearLivePreview()
         recognitionQueue.clear()
         controller.clear()
+        mutablePartnerReplies.value = emptyList()
         clearRecognitionNotice()
     }
 

@@ -336,7 +336,7 @@ internal class OnnxNeuralGlossLmBackend(
         private const val TAG = "OnnxNeuralGlossLm"
         private const val PERF_TAG = "SRTPerf"
         private const val INPUT_NAME = "input_ids"
-        const val ONNX_GLOSS_LM_ASSET = "gloss_lm_fp16.onnx"
+        const val ONNX_GLOSS_LM_ASSET = "gloss_lm_int8.onnx"
         const val ONNX_GLOSS_LM_MANIFEST_ASSET = "gloss_lm_onnx_manifest.json"
 
         fun isAvailable(context: Context): Boolean = runCatching {

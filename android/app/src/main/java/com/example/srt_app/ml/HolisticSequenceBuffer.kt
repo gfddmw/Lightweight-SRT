@@ -8,7 +8,7 @@ internal class HolisticSequenceBuffer(
     private val targetFrames: Int = 32,
     private val maximumFrames: Int = 160,
     private val inferenceStride: Int = 16,
-    private val smoothingFactor: Float = 0.4f,
+    private val smoothingFactor: Float = 1.0f,
 ) {
     private val frames = ArrayDeque<FloatArray>()
     private var previousFrame: FloatArray? = null

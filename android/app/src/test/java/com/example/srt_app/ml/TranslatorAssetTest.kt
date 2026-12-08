@@ -7,9 +7,9 @@ import org.junit.Test
 class TranslatorAssetTest {
     @Test
     fun `translator uses the versioned CSL Daily holistic model`() {
-        assertEquals("csl_daily_holistic77_conformer3_d7v2_fp16.onnx", OnnxCslDailyBackend.ONNX_MODEL_ASSET)
+        assertEquals("csl_daily_holistic77_conformer3_d7v2_int8_qdq.onnx", OnnxCslDailyBackend.ONNX_MODEL_ASSET)
         assertEquals(
-            "csl_daily_holistic77_conformer3_d7v2_fp16.onnx.manifest.json",
+            "csl_daily_holistic77_conformer3_d7v2_int8_qdq.onnx.manifest.json",
             OnnxCslDailyBackend.ONNX_MANIFEST_ASSET,
         )
         assertEquals(77, CSL_DAILY_POINT_COUNT)
@@ -70,7 +70,7 @@ class TranslatorAssetTest {
 
     @Test
     fun `pocket gloss LM asset names match exported ONNX manifest`() {
-        assertEquals("gloss_lm_fp16.onnx", OnnxNeuralGlossLmBackend.ONNX_GLOSS_LM_ASSET)
+        assertEquals("gloss_lm_int8.onnx", OnnxNeuralGlossLmBackend.ONNX_GLOSS_LM_ASSET)
         assertEquals("gloss_lm_onnx_manifest.json", OnnxNeuralGlossLmBackend.ONNX_GLOSS_LM_MANIFEST_ASSET)
     }
 }

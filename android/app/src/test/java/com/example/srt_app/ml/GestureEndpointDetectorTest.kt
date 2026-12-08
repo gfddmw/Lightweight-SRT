@@ -72,4 +72,21 @@ class GestureEndpointDetectorTest {
         assertEquals(EndpointSignal.SPECULATE, unified.evaluate(1_550L, motion = 0.05f, bufferedFrames = 52, handsPresent = true))
         assertEquals(EndpointSignal.FINALIZE, unified.evaluate(1_800L, motion = 0.05f, bufferedFrames = 56, handsPresent = true))
     }
+
+    @Test
+    fun `hands dropped finalizes faster than in-frame stillness while preserving speculate`() {
+        val balanced = GestureEndpointDetector(
+            motionThreshold = 0.28f,
+            stableDurationMs = 280L,
+            minimumBufferedFrames = 32,
+            speculativeDurationMs = 80L,
+            handsDroppedDurationMs = 180L,
+        )
+        assertEquals(EndpointSignal.NONE, balanced.evaluate(1_000L, motion = 0.05f, bufferedFrames = 40, handsPresent = true))
+        assertEquals(EndpointSignal.SPECULATE, balanced.evaluate(1_080L, motion = 0.05f, bufferedFrames = 40, handsPresent = true))
+        // Still in frame at +180ms -> does not finalize early
+        assertEquals(EndpointSignal.NONE, balanced.evaluate(1_180L, motion = 0.05f, bufferedFrames = 40, handsPresent = true))
+        // Hands exit frame at +185ms -> finalizes immediately using handsDroppedDurationMs
+        assertEquals(EndpointSignal.FINALIZE, balanced.evaluate(1_185L, motion = 0.0f, bufferedFrames = 40, handsPresent = false))
+    }
 }

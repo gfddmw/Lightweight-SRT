@@ -15,6 +15,7 @@ internal class GestureEndpointDetector(
     private val stableDurationMs: Long = 700L,
     private val minimumBufferedFrames: Int = 32,
     private val speculativeDurationMs: Long = stableDurationMs,
+    private val handsDroppedDurationMs: Long = stableDurationMs,
 ) {
     private var stableSinceMs: Long? = null
     private var speculatedEmitted = false
@@ -23,8 +24,9 @@ internal class GestureEndpointDetector(
     init {
         require(motionThreshold >= 0f)
         require(stableDurationMs >= 0L)
+        require(handsDroppedDurationMs in 0L..stableDurationMs)
         require(minimumBufferedFrames > 0)
-        require(speculativeDurationMs in 0L..stableDurationMs)
+        require(speculativeDurationMs in 0L..minOf(stableDurationMs, handsDroppedDurationMs))
     }
 
     val stableStartMs: Long?
@@ -64,12 +66,13 @@ internal class GestureEndpointDetector(
             return EndpointSignal.NONE
         }
         val elapsed = timestampMs - stableSince
-        if (elapsed >= stableDurationMs) {
+        val finalizeThresholdMs = if (handsPresent) stableDurationMs else handsDroppedDurationMs
+        if (elapsed >= finalizeThresholdMs) {
             endpointEmitted = true
             speculatedEmitted = true
             return EndpointSignal.FINALIZE
         }
-        if (!speculatedEmitted && speculativeDurationMs < stableDurationMs && elapsed >= speculativeDurationMs) {
+        if (!speculatedEmitted && speculativeDurationMs < finalizeThresholdMs && elapsed >= speculativeDurationMs) {
             speculatedEmitted = true
             return EndpointSignal.SPECULATE
         }

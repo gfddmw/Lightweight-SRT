@@ -3,8 +3,9 @@ package com.example.srt_app.ml
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import java.util.concurrent.atomic.AtomicInteger
 
-/** CSL-Daily holistic77 inference (ONNX Runtime Mobile FP16) and continuous CTC decoding. */
+/** CSL-Daily holistic77 inference (ONNX Runtime Mobile INT8/FP16) and continuous CTC decoding. */
 class LightweightTranslator(
     private val context: Context,
     private val initializationObserver: ((String) -> Unit)? = null,
@@ -18,6 +19,7 @@ class LightweightTranslator(
     @Volatile private var initializationError: String? = null
     @Volatile private var decoder = CtcPrefixBeamDecoder(CSL_DAILY_DECODER_CONFIG)
     private val inferenceExecutor = InferenceExecutor()
+    private val priorityWaiters = AtomicInteger(0)
 
     suspend fun initialize(): Boolean = runCatching {
         inferenceExecutor.execute { initializeOnExecutor() }
@@ -48,7 +50,7 @@ class LightweightTranslator(
             val loadedOnnx = OnnxCslDailyBackend.load(
                 context = context,
                 threadCount = threadCount,
-                useXnnpack = false,
+                useXnnpack = true,
             )
             pendingOnnx = loadedOnnx
             reportInitialization(activePhase, "complete", initializedAt)
@@ -105,7 +107,7 @@ class LightweightTranslator(
             initializationError = null
             Log.i(
                 PERF_TAG,
-                "translator_init runtime=onnx_fp16 ep=${loadedOnnx.executionProvider} " +
+                "translator_init runtime=onnx_int8_qdq ep=${loadedOnnx.executionProvider} " +
                     "gloss_lm=${glossLmBackend != null} " +
                     "total_ms=${SystemClock.elapsedRealtime() - initializedAt} " +
                     "warmup_ms=$warmupTimeMs threads=$threadCount",
@@ -140,75 +142,95 @@ class LightweightTranslator(
             SentenceRecognition(text, confidence, alternatives.toList())
     }
 
-    suspend fun translate(framesFeature: FloatArray): TranslationResult {
-        return inferenceExecutor.execute {
-            if (onnxBackend == null && !closed) initializeOnExecutor()
-            val activeOnnx = onnxBackend ?: return@execute TranslationResult("", 0.0f)
-            val loadedVocabulary = vocabulary ?: return@execute TranslationResult("", 0.0f)
-            val valuesPerFrame = 3 * CSL_DAILY_POINT_COUNT
-            if (framesFeature.isEmpty() || framesFeature.size % valuesPerFrame != 0) {
-                Log.e(TAG, "Invalid holistic77 tensor size: ${framesFeature.size}")
-                return@execute TranslationResult("", 0.0f)
-            }
-            val frameCount = framesFeature.size / valuesPerFrame
-            try {
-                val startedAt = SystemClock.elapsedRealtime()
-                val forwardStartedAt = SystemClock.elapsedRealtime()
-                val out = activeOnnx.forward(framesFeature, frameCount)
-                val logits = out.logits
-                val timeSteps = out.timeSteps
-                val classCount = out.classCount
-                val runtimeTag = "onnx_${activeOnnx.executionProvider}"
+    suspend fun translate(
+        framesFeature: FloatArray,
+        previewMode: Boolean = false,
+    ): TranslationResult {
+        if (!previewMode) priorityWaiters.incrementAndGet()
+        try {
+            return inferenceExecutor.execute {
+                if (previewMode && priorityWaiters.get() > 0) {
+                    return@execute TranslationResult("", 0.0f)
+                }
+                if (onnxBackend == null && !closed) initializeOnExecutor()
+                val activeOnnx = onnxBackend ?: return@execute TranslationResult("", 0.0f)
+                val loadedVocabulary = vocabulary ?: return@execute TranslationResult("", 0.0f)
+                val valuesPerFrame = 3 * CSL_DAILY_POINT_COUNT
+                if (framesFeature.isEmpty() || framesFeature.size % valuesPerFrame != 0) {
+                    Log.e(TAG, "Invalid holistic77 tensor size: ${framesFeature.size}")
+                    return@execute TranslationResult("", 0.0f)
+                }
+                val frameCount = framesFeature.size / valuesPerFrame
+                try {
+                    val startedAt = SystemClock.elapsedRealtime()
+                    val forwardStartedAt = SystemClock.elapsedRealtime()
+                    val out = activeOnnx.forward(framesFeature, frameCount)
+                    val logits = out.logits
+                    val timeSteps = out.timeSteps
+                    val classCount = out.classCount
+                    val runtimeTag = "onnx_${activeOnnx.executionProvider}"
 
-                val forwardTimeMs = SystemClock.elapsedRealtime() - forwardStartedAt
-                val decodeStartedAt = SystemClock.elapsedRealtime()
-                val rawDecoded = decoder.decode(
-                    logits = logits,
-                    timeSteps = timeSteps,
-                    classCount = classCount,
-                )
-                val decodeTimeMs = SystemClock.elapsedRealtime() - decodeStartedAt
-                val activeGlossLm = glossLmBackend
-                val lmStartedAt = SystemClock.elapsedRealtime()
-                val decoded = if (activeGlossLm != null && rawDecoded.alternatives.size > 1) {
-                    runCatching {
-                        activeGlossLm.rescore(rawDecoded, CSL_DAILY_GLOSS_LM_MBR_CONFIG)
-                    }.onFailure { error ->
-                        Log.w(TAG, "Pocket ONNX Gloss LM MBR failed; using acoustic top-1", error)
-                    }.getOrDefault(rawDecoded)
-                } else {
-                    rawDecoded
+                    val forwardTimeMs = SystemClock.elapsedRealtime() - forwardStartedAt
+                    val decodeStartedAt = SystemClock.elapsedRealtime()
+                    val rawDecoded = if (previewMode) {
+                        decoder.decodeGreedy(
+                            logits = logits,
+                            timeSteps = timeSteps,
+                            classCount = classCount,
+                        )
+                    } else {
+                        decoder.decode(
+                            logits = logits,
+                            timeSteps = timeSteps,
+                            classCount = classCount,
+                        )
+                    }
+                    val decodeTimeMs = SystemClock.elapsedRealtime() - decodeStartedAt
+                    val activeGlossLm = if (previewMode) null else glossLmBackend
+                    val lmStartedAt = SystemClock.elapsedRealtime()
+                    val decoded = if (activeGlossLm != null && rawDecoded.alternatives.size > 1) {
+                        runCatching {
+                            activeGlossLm.rescore(rawDecoded, CSL_DAILY_GLOSS_LM_MBR_CONFIG)
+                        }.onFailure { error ->
+                            Log.w(TAG, "Pocket ONNX Gloss LM MBR failed; using acoustic top-1", error)
+                        }.getOrDefault(rawDecoded)
+                    } else {
+                        rawDecoded
+                    }
+                    val lmTimeMs = if (activeGlossLm != null && rawDecoded.alternatives.size > 1) {
+                        SystemClock.elapsedRealtime() - lmStartedAt
+                    } else {
+                        0L
+                    }
+                    val text = loadedVocabulary.render(decoded.tokenIds)
+                    Log.i(
+                        PERF_TAG,
+                        "translation runtime=$runtimeTag mode=${if (previewMode) "preview" else "full"} " +
+                            "frames=$frameCount output_steps=$timeSteps " +
+                            "total_ms=${SystemClock.elapsedRealtime() - startedAt} " +
+                            "forward_ms=$forwardTimeMs decode_ms=$decodeTimeMs lm_ms=$lmTimeMs " +
+                            "lm_active=${activeGlossLm != null} " +
+                            "tokens=${decoded.tokenIds.size} confidence=${decoded.confidence} " +
+                            "blank=${text.isBlank()}",
+                    )
+                    TranslationResult(
+                        text = text,
+                        confidence = decoded.confidence,
+                        tokenIds = decoded.tokenIds,
+                        logits = if (previewMode) null else logits,
+                        logitTimeSteps = timeSteps,
+                        logitClassCount = classCount,
+                        alternatives = decoded.alternatives.map {
+                            RecognitionAlternative(loadedVocabulary.render(it.tokenIds), it.relativeWeight, it.logScore)
+                        },
+                    )
+                } catch (error: Exception) {
+                    Log.e(TAG, "CSL-Daily inference failed", error)
+                    TranslationResult("", 0.0f)
                 }
-                val lmTimeMs = if (activeGlossLm != null && rawDecoded.alternatives.size > 1) {
-                    SystemClock.elapsedRealtime() - lmStartedAt
-                } else {
-                    0L
-                }
-                val text = loadedVocabulary.render(decoded.tokenIds)
-                Log.i(
-                    PERF_TAG,
-                    "translation runtime=$runtimeTag frames=$frameCount output_steps=$timeSteps " +
-                        "total_ms=${SystemClock.elapsedRealtime() - startedAt} " +
-                        "forward_ms=$forwardTimeMs decode_ms=$decodeTimeMs lm_ms=$lmTimeMs " +
-                        "lm_active=${activeGlossLm != null} " +
-                        "tokens=${decoded.tokenIds.size} confidence=${decoded.confidence} " +
-                        "blank=${text.isBlank()}",
-                )
-                TranslationResult(
-                    text = text,
-                    confidence = decoded.confidence,
-                    tokenIds = decoded.tokenIds,
-                    logits = logits,
-                    logitTimeSteps = timeSteps,
-                    logitClassCount = classCount,
-                    alternatives = decoded.alternatives.map {
-                        RecognitionAlternative(loadedVocabulary.render(it.tokenIds), it.relativeWeight, it.logScore)
-                    },
-                )
-            } catch (error: Exception) {
-                Log.e(TAG, "CSL-Daily inference failed", error)
-                TranslationResult("", 0.0f)
             }
+        } finally {
+            if (!previewMode) priorityWaiters.decrementAndGet()
         }
     }
 

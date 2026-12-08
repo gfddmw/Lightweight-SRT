@@ -1,0 +1,70 @@
+{
+  "schema_version": 4,
+  "runtime": "onnxruntime_mobile",
+  "precision": "int8_qdq",
+  "graph_optimizations": [
+    "vectorized_holistic_bones",
+    "full_batchnorm_folding",
+    "zero_transpose_2d_matmul_gcn",
+    "static_per_channel_int8_qdq"
+  ],
+  "architecture": {
+    "sequence_head": "transformer",
+    "seq_hidden": 256,
+    "seq_layers": 3,
+    "holistic_context_head": "geom_asym",
+    "encoder_arch": "stgcn"
+  },
+  "total_parameters": 30831414,
+  "model_asset": "csl_daily_holistic77_conformer3_d7v2_int8_qdq.onnx",
+  "model_sha256": "06aaf9f0ee5b774ea1a16d4be12edaf693a8e2ff959f2e7c0f83e011d469a8ab",
+  "model_bytes": 31291891,
+  "model_mib": 29.8423,
+  "fp32_bytes": 97753895,
+  "source_checkpoint": "E:\\A-NJU\\Lightweight-SRT\\work_dir\\CSL\\stage_d7v2_born_again_seed42_20261202_d7v2\\best_model_by_dev_wer.pt",
+  "source_checkpoint_sha256": "1d295d11705e455b99f41f0967b65293d1693bbbf73b6564ff4744d2343d9f0d",
+  "pytorch_fast_wrapper_max_abs_diff": 5.7220458984375e-06,
+  "auxiliary_nodes_found": [],
+  "dynamic_length_parity": {
+    "16": {
+      "out_steps": 4,
+      "int8_max_abs_diff": 9.788488388061523
+    },
+    "32": {
+      "out_steps": 8,
+      "int8_max_abs_diff": 11.24986743927002
+    },
+    "64": {
+      "out_steps": 16,
+      "int8_max_abs_diff": 13.181843757629395
+    },
+    "96": {
+      "out_steps": 24,
+      "int8_max_abs_diff": 12.773000717163086
+    },
+    "160": {
+      "out_steps": 40,
+      "int8_max_abs_diff": 12.127708435058594
+    },
+    "208": {
+      "out_steps": 52,
+      "int8_max_abs_diff": 10.968842506408691
+    }
+  },
+  "dev20_parity": {
+    "int8_max_abs_diff": 1.9032459259033203,
+    "int8_greedy_mismatches": 2,
+    "desktop_4t_t96_median_ms": 45.13240000233054,
+    "desktop_4t_int8_mean_ms": 91.2294000008842
+  },
+  "decoder": {
+    "type": "ctc_prefix_beam",
+    "blank_id": 2004,
+    "token_min_id": 4,
+    "token_max_id": 2003,
+    "temperature": 1.75,
+    "blank_bias": -0.4,
+    "beam_width": 16,
+    "token_top_k": 12
+  }
+}
