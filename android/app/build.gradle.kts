@@ -42,6 +42,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            if (providers.gradleProperty("srtIncludeEmulatorAbis").orNull == "true") {
+                abiFilters += "x86_64"
+            }
         }
     }
 
