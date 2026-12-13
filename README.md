@@ -8,6 +8,7 @@
 
 [![Release](https://img.shields.io/github/v/tag/gfddmw/Lightweight-SRT?label=release&color=2563EB)](https://github.com/gfddmw/Lightweight-SRT/releases)
 [![Stars](https://img.shields.io/github/stars/gfddmw/Lightweight-SRT?style=flat&color=F59E0B)](https://github.com/gfddmw/Lightweight-SRT/stargazers)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![Android](https://img.shields.io/badge/Android-API%2024%2B-3DDC84?logo=android&logoColor=white)](./android)
 [![Runtime](https://img.shields.io/badge/ONNX%20Runtime-Mobile%20XNNPACK%20INT8-005CED?logo=onnx&logoColor=white)](./android/app/src/main/java/com/example/srt_app/ml)
 [![Dataset](https://img.shields.io/badge/Benchmark-CSL--Daily-F97316)](https://ustc-slr.github.io/datasets/2021_csl_daily/)
