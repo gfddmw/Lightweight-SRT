@@ -13,6 +13,8 @@
 [![Runtime](https://img.shields.io/badge/ONNX%20Runtime-Mobile%20XNNPACK%20INT8-005CED?logo=onnx&logoColor=white)](./android/app/src/main/java/com/example/srt_app/ml)
 [![Dataset](https://img.shields.io/badge/Benchmark-CSL--Daily-F97316)](https://ustc-slr.github.io/datasets/2021_csl_daily/)
 
+<sub>Featured in <a href="https://github.com/ruanyf/weekly/blob/master/docs/issue-424.md">Ruanyf Weekly #424</a> · <a href="https://github.com/offa/android-foss">offa/android-foss</a> · <a href="https://github.com/pcqpcq/open-source-android-apps">pcqpcq/open-source-android-apps</a></sub>
+
 **English** | [简体中文](./README_zh.md)
 
 [Download APK (Releases)](https://github.com/gfddmw/Lightweight-SRT/releases) · [Architecture](#-system-architecture) · [Real-Device Benchmarks](#-real-device-benchmarks) · [Quick Start](#-quick-start) · [Roadmap](#-roadmap)
