@@ -46,6 +46,8 @@ work_dir/
 local.properties
 .DS_Store
 /build
+/cpp/build/
+/cpp/third_party/
 /android/build/
 /captures
 .externalNativeBuild
