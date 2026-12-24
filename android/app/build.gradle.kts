@@ -32,6 +32,9 @@ android {
     namespace = "com.example.srt_app"
     compileSdk = 35
 
+    val enableAbiSplits = providers.gradleProperty("srtEnableAbiSplits").orNull == "true"
+    val includeEmulatorAbis = providers.gradleProperty("srtIncludeEmulatorAbis").orNull == "true"
+
     defaultConfig {
         applicationId = "com.example.srt_app"
         minSdk = 24
@@ -40,11 +43,22 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-            if (providers.gradleProperty("srtIncludeEmulatorAbis").orNull == "true") {
-                abiFilters += "x86_64"
+        if (!enableAbiSplits) {
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+                if (includeEmulatorAbis) {
+                    abiFilters += "x86_64"
+                }
             }
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = enableAbiSplits
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = true
         }
     }
 

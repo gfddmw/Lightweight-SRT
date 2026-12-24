@@ -152,11 +152,30 @@ gradle testHolisticCanaryDebugUnitTest
 # Build Debug APK (holisticCanary is the default single-pass Holistic flavor)
 gradle assembleHolisticCanaryDebug
 
+# Build per-ABI split APKs (arm64-v8a: 178.51 MiB vs universal: 217.30 MiB)
+gradle assembleHolisticCanaryDebug -PsrtEnableAbiSplits=true
+
 # Install onto a connected Android device
-adb install -r app/build/outputs/apk/holisticCanary/debug/app-holisticCanary-debug.apk
+adb install -r app/build/outputs/apk/holisticCanary/debug/app-holisticCanary-arm64-v8a-debug.apk
 ```
 
-### 2. Python Quantization, Evaluation & On-Device Video Harness
+### 2. C++17 Standalone ONNX Runtime Engine & Benchmark (`cpp/`)
+
+A standalone **C++17 + CMake + ONNX Runtime C++ API** inference runtime, blank-skipping CTC prefix beam decoder, GlossLM N-best rescorer, and latency profiler is available in [`cpp/`](./cpp/README.md) (prebuilt ONNX INT8 weights are also mirrored on [Hugging Face](https://huggingface.co/gfddmw1/Lightweight-SRT-CSL-ONNX)):
+
+```bash
+cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=/path/to/onnxruntime-1.20.1
+cmake --build cpp/build --config Release --parallel
+ctest --test-dir cpp/build -C Release --output-on-failure
+
+./cpp/build/Release/srt_benchmark \
+  --acoustic android/app/src/main/assets/csl_daily_holistic77_conformer3_d7v2_int8_qdq.onnx \
+  --gloss-lm android/app/src/main/assets/gloss_lm_int8.onnx \
+  --vocab android/app/src/main/assets/csl_daily_gloss_vocab.txt \
+  --frames 96 --threads 4 --warmup 5 --runs 30
+```
+
+### 3. Python Quantization, Evaluation & On-Device Video Harness
 
 Requirements: **Python 3.10+**, `torch`, `onnx`, `onnxruntime`, `numpy`, `scipy`, `pytest`, `pyyaml`.
 
@@ -200,6 +219,7 @@ Lightweight-SRT/
 │   ├── DESIGN.md & design-system/           # Design tokens (DTCG JSON / CSS / Compose generator)
 │   └── aliyun_backend/                      # Optional hardened cloud auth backend (salted hash, JWT, IDOR checks)
 ├── configs/                                 # Training & model YAML configs
+├── cpp/                                     # Pure C++17 ONNX Runtime engine, blank-skip CTC decoder, CTest & CLI benchmark
 ├── docs/                                    # Architecture notes & evaluation specs
 ├── scripts/
 │   ├── deploy/                              # INT8 graph surgery, GlossLM, T5 & UltraLightCSLR ONNX exporters
@@ -221,7 +241,9 @@ Lightweight-SRT/
 - [x] Zero-retraining ONNX graph surgery + static per-channel INT8 QDQ (`29.84 MiB`) + XNNPACK EP (`138.5 ms` phone p50)
 - [x] Real-camera `LiveSkeletonCanonicalizer` + blank-skip CTC decoder + pure ONNX Runtime Mobile cleanup (`v0.9.0`)
 - [x] 50-video real `.mp4` on-device benchmark (`29.45%` WER, `0` failures)
-- [ ] Publish prebuilt `arm64-v8a` split Release APK (`~100 MiB` target via ABI split + T5 INT4/distillation)
+- [x] Standalone C++17 ONNX Runtime inference engine, blank-skip CTC decoder & latency benchmark (`cpp/`)
+- [x] Gradle `arm64-v8a` / `armeabi-v7a` ABI split support (`-PsrtEnableAbiSplits=true`)
+- [ ] Further shrink Release APK toward `~100 MiB` via T5 INT4 / decoder distillation
 - [ ] On-screen framing guide & live hand-tracking quality indicator
 - [ ] Resume `UltraLightCSLR` student distillation (`< 25 ms` acoustic forward & `~5 MiB` model size)
 - [ ] Real-time wall-clock `endpoint` replay benchmark + real-world smartphone test set

@@ -152,11 +152,30 @@ gradle testHolisticCanaryDebugUnitTest
 # 构建 Debug APK（默认 holisticCanary 单任务 Holistic Flavor）
 gradle assembleHolisticCanaryDebug
 
+# 构建按架构分包 APK（arm64-v8a 仅 178.51 MiB，较 universal 217.30 MiB 瘦身 38.79 MiB）
+gradle assembleHolisticCanaryDebug -PsrtEnableAbiSplits=true
+
 # 安装到已连接的安卓真机
-adb install -r app/build/outputs/apk/holisticCanary/debug/app-holisticCanary-debug.apk
+adb install -r app/build/outputs/apk/holisticCanary/debug/app-holisticCanary-arm64-v8a-debug.apk
 ```
 
-### 2. Python 量化导出、离线评测与真机视频评测
+### 2. 纯 C++17 ONNX Runtime 推理引擎与 Benchmark（`cpp/`）
+
+仓库现已内置独立的 **C++17 + CMake + ONNX Runtime C++ API** 端侧推理库、高置信空白帧跳过 CTC Prefix Beam 解码器、GlossLM N-best 重打分器与延迟 Profiling 工具（详见 [`cpp/README.md`](./cpp/README.md)；INT8 ONNX 权重也已同步镜像至 [Hugging Face](https://huggingface.co/gfddmw1/Lightweight-SRT-CSL-ONNX)）：
+
+```bash
+cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=/path/to/onnxruntime-1.20.1
+cmake --build cpp/build --config Release --parallel
+ctest --test-dir cpp/build -C Release --output-on-failure
+
+./cpp/build/Release/srt_benchmark \
+  --acoustic android/app/src/main/assets/csl_daily_holistic77_conformer3_d7v2_int8_qdq.onnx \
+  --gloss-lm android/app/src/main/assets/gloss_lm_int8.onnx \
+  --vocab android/app/src/main/assets/csl_daily_gloss_vocab.txt \
+  --frames 96 --threads 4 --warmup 5 --runs 30
+```
+
+### 3. Python 量化导出、离线评测与真机视频评测
 
 环境要求：**Python 3.10+**，`torch`、`onnx`、`onnxruntime`、`numpy`、`scipy`、`pytest`、`pyyaml`。
 
@@ -200,6 +219,7 @@ Lightweight-SRT/
 │   ├── DESIGN.md & design-system/           # 设计 Token 体系（DTCG JSON / CSS / Compose 生成器）
 │   └── aliyun_backend/                      # 可选阿里云函数后端（加盐哈希、签名 JWT、防越权校验）
 ├── configs/                                 # 训练与模型配置
+├── cpp/                                     # 纯 C++17 ONNX Runtime 推理引擎、空白帧跳过 CTC 解码器、CTest 单测与延迟 Benchmark
 ├── docs/                                    # 架构设计与评测规范文档
 ├── scripts/
 │   ├── deploy/                              # INT8 图手术、GlossLM、T5 与 UltraLightCSLR 导出脚本
@@ -221,7 +241,9 @@ Lightweight-SRT/
 - [x] 零重训 ONNX 图手术 + 逐通道静态 INT8 QDQ（`29.84 MiB`）+ XNNPACK EP（真机 p50 `138.5 ms`）
 - [x] 实拍 `LiveSkeletonCanonicalizer` + 空白帧跳过 CTC 解码器 + 清理旧版 PyTorch Lite（`v0.9.0`）
 - [x] 真机 50 条真实 `.mp4` 全链路实测（WER `29.45%`，零失败）
-- [ ] 发布 `arm64-v8a` 分包 Release APK（配合 T5 INT4/蒸馏将安装包瘦身至 `~100 MiB` 内）
+- [x] 独立 C++17 ONNX Runtime 推理引擎、空白帧跳过 CTC 解码器与多线程延迟 Benchmark（`cpp/`）
+- [x] 支持 Gradle `arm64-v8a` / `armeabi-v7a` ABI 分包构建（`-PsrtEnableAbiSplits=true`）
+- [ ] 配合 T5 INT4 / 轻量蒸馏将安装包进一步瘦身至 `~100 MiB` 内
 - [ ] 预览界面上半身取景引导框 + 手部追踪质量指示灯
 - [ ] 重启 `UltraLightCSLR` 超轻量蒸馏（目标声学前向 `< 25 ms`、模型体积 `~5 MiB`）
 - [ ] 补齐壁钟 `endpoint` 实时切句评测与手机实拍多场景小基准集
