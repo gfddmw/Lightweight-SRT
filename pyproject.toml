@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lightweight-srt"
+version = "0.9.0"
+description = "100% Offline, Real-Time Chinese Sign Language Recognition & Translation on Android (ONNX Runtime XNNPACK INT8)"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24,<3.0",
+    "scipy>=1.10",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+ml = [
+    "torch>=2.1",
+    "torchvision>=0.16",
+    "onnx>=1.15",
+    "onnxruntime>=1.19",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["src*", "scripts*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = [
+    "ignore::torch.jit.TracerWarning",
+]

@@ -34,13 +34,28 @@ android {
 
     val enableAbiSplits = providers.gradleProperty("srtEnableAbiSplits").orNull == "true"
     val includeEmulatorAbis = providers.gradleProperty("srtIncludeEmulatorAbis").orNull == "true"
+    val appVersionCode = providers.gradleProperty("srtVersionCode").orNull?.toIntOrNull() ?: 90
+    val appVersionName = providers.gradleProperty("srtVersionName").orNull?.takeIf { it.isNotBlank() } ?: "0.9.0"
+    val cloudApiBaseUrl = providers.gradleProperty("srtCloudApiBaseUrl").orNull?.trim().orEmpty()
+    val cloudAccountEnabled = (providers.gradleProperty("srtCloudAccountEnabled").orNull == "true") &&
+        cloudApiBaseUrl.startsWith("https://")
+    val ossBucket = providers.gradleProperty("srtOssBucket").orNull?.trim().orEmpty()
+    val ossEndpoint = providers.gradleProperty("srtOssEndpoint").orNull?.trim().orEmpty()
+
+    fun String.asBuildConfigString(): String =
+        "\"" + replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
     defaultConfig {
         applicationId = "com.example.srt_app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+
+        buildConfigField("boolean", "SRT_CLOUD_ACCOUNT_ENABLED", cloudAccountEnabled.toString())
+        buildConfigField("String", "SRT_CLOUD_API_BASE_URL", cloudApiBaseUrl.asBuildConfigString())
+        buildConfigField("String", "SRT_OSS_BUCKET", ossBucket.asBuildConfigString())
+        buildConfigField("String", "SRT_OSS_ENDPOINT", ossEndpoint.asBuildConfigString())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         if (!enableAbiSplits) {
@@ -105,6 +120,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     sourceSets.getByName("debug").assets.srcDir(sentenceBootstrapAssets)
 }
@@ -136,7 +152,6 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.0")
     implementation("androidx.camera:camera-lifecycle:1.4.0")
     implementation("androidx.camera:camera-view:1.4.0")
-    implementation("androidx.camera:camera-extensions:1.4.0")
 
     // DataStore
     implementation("androidx.datastore:datastore-preferences:1.1.1")

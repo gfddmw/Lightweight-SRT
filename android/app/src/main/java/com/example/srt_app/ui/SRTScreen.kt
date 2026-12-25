@@ -100,6 +100,7 @@ import androidx.core.view.doOnLayout
 import com.example.srt_app.R
 import com.example.srt_app.ml.DEPLOYED_OUTPUT_LANGUAGE
 import com.example.srt_app.ml.DEPLOYED_SIGN_LANGUAGE
+import com.example.srt_app.ml.LiveFramingHint
 import com.example.srt_app.ml.NormalizedPoint
 import com.example.srt_app.ml.SentenceEntry
 import com.example.srt_app.ml.SentenceGenerationMode
@@ -209,6 +210,7 @@ fun SRTScreen(
     bufferedFrameRatioState: State<Float>? = null,
     isSpeaking: Boolean = false,
     focusTapIndicator: FocusTapIndicator? = null,
+    framingHint: LiveFramingHint = LiveFramingHint.GOOD,
 ) {
     val extended = SrtTheme.colors
     val reducedMotion = rememberReducedMotion()
@@ -342,6 +344,7 @@ fun SRTScreen(
                         liveGloss = visibleGloss,
                         showGuide = !modalOpen && screenHeight >= 360.dp,
                         showHint = uiModel.phase == RecognitionPhase.WaitingForHand && sentenceEntries.isEmpty(),
+                        framingHint = framingHint,
                         guideAlphaProvider = { 1f },
                         completionFlashProvider = { completionFlash.value },
                         focusTapIndicator = focusTapIndicator,
@@ -516,6 +519,7 @@ fun SRTScreen(
                         liveGloss = visibleGloss,
                         showGuide = !modalOpen && screenHeight >= 520.dp,
                         showHint = uiModel.phase == RecognitionPhase.WaitingForHand && sentenceEntries.isEmpty() && !stageExpanded,
+                        framingHint = framingHint,
                         guideAlphaProvider = {
                             val span = expandedPx - collapsedPx
                             if (span <= 1f) 1f else (1f - ((stageHeightPx.value - collapsedPx) / span) * 1.45f).coerceIn(0f, 1f)
@@ -668,6 +672,7 @@ private fun OpticalViewfinderPane(
     liveGloss: String,
     showGuide: Boolean,
     showHint: Boolean,
+    framingHint: LiveFramingHint,
     guideAlphaProvider: () -> Float,
     completionFlashProvider: () -> Float,
     focusTapIndicator: FocusTapIndicator?,
@@ -770,6 +775,8 @@ private fun OpticalViewfinderPane(
             ReactiveViewfinderOverlay(
                 phase = phase,
                 showHint = showHint,
+                framingHint = framingHint,
+                suppressHintBanner = liveGloss.isNotBlank(),
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = guideAlphaProvider() },
@@ -1090,14 +1097,18 @@ private fun ViewfinderStatusPill(
 private fun ReactiveViewfinderOverlay(
     phase: RecognitionPhase,
     showHint: Boolean,
+    framingHint: LiveFramingHint = LiveFramingHint.GOOD,
+    suppressHintBanner: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val hasFramingWarning = framingHint != LiveFramingHint.GOOD
     val isActiveTracking = phase == RecognitionPhase.Recognizing || phase == RecognitionPhase.Generating
     val isTranslated = phase == RecognitionPhase.Translated
-    val isWarning = phase == RecognitionPhase.NoMatch || phase == RecognitionPhase.TranslationError
+    val isWarning = phase == RecognitionPhase.NoMatch || phase == RecognitionPhase.TranslationError || hasFramingWarning
 
     val bracketColorState = animateColorAsState(
         targetValue = when {
+            hasFramingWarning -> SkeletonActive
             isActiveTracking || isTranslated -> SkeletonHand
             isWarning -> SkeletonActive
             else -> Color.White.copy(alpha = 0.56f)
@@ -1230,8 +1241,19 @@ private fun ReactiveViewfinderOverlay(
                 },
         )
 
+        val bannerVisible = !suppressHintBanner && (hasFramingWarning || showHint)
+        val bannerTextRes = when (framingHint) {
+            LiveFramingHint.SHOW_SHOULDERS -> R.string.framing_hint_show_shoulders
+            LiveFramingHint.TOO_CLOSE -> R.string.framing_hint_too_close
+            LiveFramingHint.TOO_FAR -> R.string.framing_hint_too_far
+            LiveFramingHint.CENTER_TORSO -> R.string.framing_hint_center_torso
+            LiveFramingHint.HANDS_NEAR_EDGE -> R.string.framing_hint_hands_near_edge
+            LiveFramingHint.GOOD -> R.string.hand_guide
+        }
+        val bannerAccent = if (hasFramingWarning) SkeletonActive else SkeletonHand
+
         AnimatedVisibility(
-            visible = showHint,
+            visible = bannerVisible,
             enter = fadeIn(tween(220)),
             exit = fadeOut(tween(150)),
             modifier = Modifier
@@ -1241,7 +1263,10 @@ private fun ReactiveViewfinderOverlay(
             Surface(
                 color = CameraPillBg,
                 shape = SrtShapes.Pill,
-                border = BorderStroke(1.dp, CameraPillBorder),
+                border = BorderStroke(
+                    1.dp,
+                    if (hasFramingWarning) SkeletonActive.copy(alpha = 0.55f) else CameraPillBorder,
+                ),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1251,13 +1276,15 @@ private fun ReactiveViewfinderOverlay(
                     Icon(
                         imageVector = Icons.Default.PanTool,
                         contentDescription = null,
-                        tint = SkeletonHand,
+                        tint = bannerAccent,
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
-                        text = stringResource(R.string.hand_guide),
+                        text = stringResource(bannerTextRes),
                         color = ViewfinderInk.copy(alpha = 0.92f),
                         style = SrtTypography.LabelSm,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

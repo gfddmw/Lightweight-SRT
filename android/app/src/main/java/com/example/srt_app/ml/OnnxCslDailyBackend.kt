@@ -7,19 +7,15 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import com.google.gson.JsonParser
-import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.FloatBuffer
-import java.nio.channels.FileChannel
-import java.security.MessageDigest
 
 /**
- * ONNX Runtime Mobile backend for Stage D5 holistic77 recognizer (FP16 weights, FP32 I/O).
+ * ONNX Runtime Mobile backend for the graph-optimized CSL-Daily holistic77 acoustic recognizer
+ * (static per-channel INT8 QDQ with XNNPACK EP, FP32 I/O).
  *
- * Prefers zero-copy mmap directly from uncompressed APK assets (no duplicate 50 MB copy in filesDir)
- * and falls back to verified staging if the asset is compressed.
+ * Prefers zero-copy mmap directly from uncompressed APK assets (no duplicate copy in filesDir)
+ * and falls back to SHA-256 verified staging if the asset is compressed.
  */
 internal class OnnxCslDailyBackend(
     private val env: OrtEnvironment,
@@ -103,7 +99,7 @@ internal class OnnxCslDailyBackend(
             val env = OrtEnvironment.getEnvironment()
             var providerUsed = "cpu"
             var loadMode = "mmap"
-            val mappedBuffer = tryMapUncompressedAsset(context, ONNX_MODEL_ASSET)
+            val mappedBuffer = OnnxAssetLoader.tryMapUncompressedAsset(context, ONNX_MODEL_ASSET, expectedBytes)
             val assetMs = SystemClock.elapsedRealtime() - startedAt
 
             val loadStart = SystemClock.elapsedRealtime()
@@ -111,7 +107,7 @@ internal class OnnxCslDailyBackend(
                 createSessionFromBuffer(env, mappedBuffer, threadCount, useXnnpack) { providerUsed = it }
             } else {
                 loadMode = "staged_file"
-                val modelPath = prepareAssetFile(context, ONNX_MODEL_ASSET, manifestSha, expectedBytes)
+                val modelPath = OnnxAssetLoader.prepareAssetFile(context, ONNX_MODEL_ASSET, manifestSha, expectedBytes)
                 createSessionFromPath(env, modelPath, threadCount, useXnnpack) { providerUsed = it }
             }
             val loadMs = SystemClock.elapsedRealtime() - loadStart
@@ -123,14 +119,6 @@ internal class OnnxCslDailyBackend(
             )
             return OnnxCslDailyBackend(env, session, providerUsed, ONNX_MODEL_ASSET, decoderConfig)
         }
-
-        internal fun tryMapUncompressedAsset(context: Context, assetName: String): ByteBuffer? = runCatching {
-            context.assets.openFd(assetName).use { afd ->
-                FileInputStream(afd.fileDescriptor).use { fis ->
-                    fis.channel.map(FileChannel.MapMode.READ_ONLY, afd.startOffset, afd.declaredLength)
-                }
-            }
-        }.getOrNull()
 
         private fun createSessionFromBuffer(
             env: OrtEnvironment,
@@ -190,50 +178,6 @@ internal class OnnxCslDailyBackend(
                 onProvider("cpu")
                 return env.createSession(modelPath, opts)
             }
-        }
-
-        internal fun prepareAssetFile(
-            context: Context,
-            assetName: String,
-            expectedHash: String?,
-            expectedBytes: Long? = null,
-        ): String {
-            val file = File(context.filesDir, assetName)
-            val versionFile = File(context.filesDir, "$assetName.sha256")
-            val cachedHash = runCatching {
-                if (versionFile.isFile) versionFile.readText(Charsets.UTF_8).trim() else null
-            }.getOrNull()
-            val sizeValid = file.isFile && file.length() > 0L && (expectedBytes == null || file.length() == expectedBytes)
-            if (sizeValid && expectedHash != null && cachedHash == expectedHash) {
-                return file.absolutePath
-            }
-            val tmp = File(context.filesDir, "$assetName.tmp")
-            val digest = MessageDigest.getInstance("SHA-256")
-            context.assets.open(assetName).use { input ->
-                FileOutputStream(tmp, false).use { output ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read < 0) break
-                        if (read > 0) {
-                            digest.update(buf, 0, read)
-                            output.write(buf, 0, read)
-                        }
-                    }
-                }
-            }
-            val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
-            if (expectedHash != null && actualHash != expectedHash) {
-                tmp.delete()
-                error("ONNX asset $assetName SHA-256 mismatch")
-            }
-            if (file.exists() && !file.delete()) {
-                tmp.delete()
-                error("Unable to replace staged ONNX asset $assetName")
-            }
-            check(tmp.renameTo(file)) { "Unable to stage ONNX asset $assetName" }
-            if (expectedHash != null) versionFile.writeText(expectedHash, Charsets.UTF_8)
-            return file.absolutePath
         }
     }
 }

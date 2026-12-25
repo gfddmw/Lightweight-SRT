@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.srt_app.BuildConfig
 import com.example.srt_app.R
 import com.example.srt_app.ml.DEPLOYED_OUTPUT_LANGUAGE
 import com.example.srt_app.ml.DEPLOYED_SIGN_LANGUAGE
@@ -403,7 +404,7 @@ fun SettingsScreen(
                     SettingItem(
                         icon = Icons.Default.Info,
                         title = stringResource(R.string.version),
-                        trailing = { InfoBadge(text = "1.0.0") },
+                        trailing = { InfoBadge(text = BuildConfig.VERSION_NAME) },
                     )
                     SettingsDivider()
                     SettingItem(

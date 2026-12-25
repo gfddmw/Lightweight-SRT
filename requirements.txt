@@ -1,0 +1,10 @@
+# Core Python dependencies for Lightweight-SRT model export, quantization, and evaluation.
+# For CPU-only CI environments, install PyTorch CPU wheels before this file or via --extra-index-url.
+numpy>=1.24,<3.0
+scipy>=1.10
+PyYAML>=6.0
+torch>=2.1
+torchvision>=0.16
+onnx>=1.15
+onnxruntime>=1.19
+pytest>=8.0

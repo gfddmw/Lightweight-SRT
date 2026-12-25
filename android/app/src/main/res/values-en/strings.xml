@@ -37,6 +37,7 @@
     <string name="sentence_failed_number">Sentence %1$d · %2$s</string>
     <string name="sentence_finish">Finish</string>
     <string name="sentence_retry">Retry failed</string>
+    <string name="sentence_retry_action">Retry</string>
     <string name="sentence_auth_error">API key authentication failed. Check your key and region in settings.</string>
     <string name="sentence_rate_limited">Too many requests. Please try again later.</string>
     <string name="sentence_timeout">Generation timed out. Please sign this sentence again.</string>
@@ -74,6 +75,11 @@
     <string name="recognition_no_match">No valid signs detected</string>
     <string name="camera_hint">Live camera recognition</string>
     <string name="hand_guide">Keep both hands inside the frame</string>
+    <string name="framing_hint_show_shoulders">Keep both shoulders visible for accuracy</string>
+    <string name="framing_hint_too_close">Too close — step back to show shoulders</string>
+    <string name="framing_hint_too_far">Too far — move closer to the camera</string>
+    <string name="framing_hint_center_torso">Center your upper body in the frame</string>
+    <string name="framing_hint_hands_near_edge">Hands near edge — move back inside frame</string>
     <string name="recognized_sign">Result</string>
     <string name="result_placeholder">Translations will appear here</string>
     <string name="no_translation_result">No valid sign sequence detected. Move your hands and try again.</string>

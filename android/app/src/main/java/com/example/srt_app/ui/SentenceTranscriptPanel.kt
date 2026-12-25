@@ -122,7 +122,7 @@ fun SentenceTranscriptPanel(
     canFinish: Boolean,
     canClear: Boolean,
     onFinish: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") onRetry: () -> Unit = {},
+    onRetry: () -> Unit = {},
     onClear: () -> Unit,
     onConfigure: () -> Unit,
     modifier: Modifier = Modifier,
@@ -747,6 +747,7 @@ fun SentenceTranscriptPanel(
                                             }
 
                                             SentenceStatus.Failed -> {
+                                                val retryable = isRetryableFailure(entry.failure)
                                                 Surface(
                                                     color = MaterialTheme.colorScheme.errorContainer,
                                                     shape = SrtShapes.Md,
@@ -758,17 +759,20 @@ fun SentenceTranscriptPanel(
                                                     Row(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                            .padding(
+                                                                start = 12.dp,
+                                                                end = if (retryable) 6.dp else 12.dp,
+                                                                top = 6.dp,
+                                                                bottom = 6.dp,
+                                                            ),
                                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                        verticalAlignment = Alignment.Top,
+                                                        verticalAlignment = Alignment.CenterVertically,
                                                     ) {
                                                         Icon(
                                                             imageVector = Icons.Default.ErrorOutline,
                                                             contentDescription = null,
                                                             tint = MaterialTheme.colorScheme.error,
-                                                            modifier = Modifier
-                                                                .padding(top = 1.dp)
-                                                                .size(18.dp),
+                                                            modifier = Modifier.size(18.dp),
                                                         )
                                                         Text(
                                                             text = stringResource(
@@ -778,8 +782,27 @@ fun SentenceTranscriptPanel(
                                                             ),
                                                             color = MaterialTheme.colorScheme.onErrorContainer,
                                                             style = SrtTypography.BodySm,
-                                                            modifier = Modifier.weight(1f),
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .padding(vertical = 4.dp),
                                                         )
+                                                        if (retryable) {
+                                                            TextButton(
+                                                                onClick = {
+                                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                    onRetry()
+                                                                },
+                                                                modifier = Modifier.heightIn(min = SrtDimens.MinTouchTarget),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                            ) {
+                                                                Text(
+                                                                    text = stringResource(R.string.sentence_retry_action),
+                                                                    style = SrtTypography.LabelSm,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    color = MaterialTheme.colorScheme.error,
+                                                                )
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1059,6 +1082,26 @@ private fun SentenceActionChip(
             )
         }
     }
+}
+
+private fun isRetryableFailure(failure: SentenceFailure?): Boolean = when (failure) {
+    SentenceFailure.Network,
+    SentenceFailure.Timeout,
+    SentenceFailure.RateLimited,
+    SentenceFailure.Server,
+    SentenceFailure.QueueFull,
+    SentenceFailure.InvalidResponse,
+    SentenceFailure.LocalGenerationError,
+    null,
+    -> true
+    SentenceFailure.NotConfigured,
+    SentenceFailure.InvalidConfiguration,
+    SentenceFailure.Authentication,
+    SentenceFailure.LocalModelUnavailable,
+    SentenceFailure.InputTooLong,
+    SentenceFailure.AmbiguousRecognition,
+    SentenceFailure.UnsafeTranslation,
+    -> false
 }
 
 private fun sentenceFailureString(failure: SentenceFailure?): Int = when (failure) {

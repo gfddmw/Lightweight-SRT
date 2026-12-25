@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.srt_app.BuildConfig
 import com.example.srt_app.R
 import com.example.srt_app.ml.SentenceGenerationMode
 import com.example.srt_app.ui.components.SrtCard
@@ -88,6 +89,7 @@ fun ProfileScreen(
     communicationCard: CommunicationCardData? = null,
     onSpeak: (String) -> Unit = {},
     onPartnerReply: (String) -> Unit = {},
+    cloudAccountEnabled: Boolean = BuildConfig.SRT_CLOUD_ACCOUNT_ENABLED && BuildConfig.SRT_CLOUD_API_BASE_URL.isNotBlank(),
 ) {
     val isLoggedIn = userName.isNotBlank() && userName != "Guest" && userName != "访客"
     val haptic = LocalHapticFeedback.current
@@ -173,69 +175,71 @@ fun ProfileScreen(
                     }
                 }
 
-                // Quiet optional cloud account sync footer
-                item {
-                    val extended = SrtTheme.colors
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .staggeredEntrance(2),
-                        color = extended.paperSubtle,
-                        shape = SrtShapes.Card,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        Row(
+                // Quiet optional cloud account sync footer (hidden in pure offline builds unless signed in)
+                if (cloudAccountEnabled || isLoggedIn) {
+                    item {
+                        val extended = SrtTheme.colors
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                .staggeredEntrance(2),
+                            color = extended.paperSubtle,
+                            shape = SrtShapes.Card,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         ) {
-                            Text(
-                                text = if (isLoggedIn) {
-                                    stringResource(R.string.comm_card_cloud_footer_signed_in, userName)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    text = if (isLoggedIn) {
+                                        stringResource(R.string.comm_card_cloud_footer_signed_in, userName)
+                                    } else {
+                                        stringResource(R.string.comm_card_cloud_footer_guest)
+                                    },
+                                    style = SrtTypography.BodySm,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (isLoggedIn) {
+                                    TextButton(
+                                        onClick = { showLogoutDialog = true },
+                                        modifier = Modifier.heightIn(min = SrtDimens.MinTouchTarget),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Logout,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = stringResource(R.string.logout),
+                                            style = SrtTypography.LabelSm,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
                                 } else {
-                                    stringResource(R.string.comm_card_cloud_footer_guest)
-                                },
-                                style = SrtTypography.BodySm,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (isLoggedIn) {
-                                TextButton(
-                                    onClick = { showLogoutDialog = true },
-                                    modifier = Modifier.heightIn(min = SrtDimens.MinTouchTarget),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Logout,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = stringResource(R.string.logout),
-                                        style = SrtTypography.LabelSm,
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                            } else {
-                                OutlinedButton(
-                                    onClick = onNavigateToLogin,
-                                    shape = SrtShapes.TonalButton,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.heightIn(min = SrtDimens.MinTouchTarget),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Login,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(5.dp))
-                                    Text(
-                                        text = stringResource(R.string.sign_in),
-                                        style = SrtTypography.LabelSm,
-                                    )
+                                    OutlinedButton(
+                                        onClick = onNavigateToLogin,
+                                        shape = SrtShapes.TonalButton,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier.heightIn(min = SrtDimens.MinTouchTarget),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Login,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = stringResource(R.string.sign_in),
+                                            style = SrtTypography.LabelSm,
+                                        )
+                                    }
                                 }
                             }
                         }

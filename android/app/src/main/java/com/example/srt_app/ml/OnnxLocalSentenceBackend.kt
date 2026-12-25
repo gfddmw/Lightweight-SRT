@@ -400,10 +400,10 @@ internal class OnnxLocalSentenceBackend(
             val decHash = manifest["decoder_sha256"].asString
             val decBytes = manifest["decoder_bytes"]?.asLong
 
-            val encMapped = OnnxCslDailyBackend.tryMapUncompressedAsset(context, encAsset)
-            val decMapped = OnnxCslDailyBackend.tryMapUncompressedAsset(context, decAsset)
-            val encPath = if (encMapped == null) OnnxCslDailyBackend.prepareAssetFile(context, encAsset, encHash, encBytes) else null
-            val decPath = if (decMapped == null) OnnxCslDailyBackend.prepareAssetFile(context, decAsset, decHash, decBytes) else null
+            val encMapped = OnnxAssetLoader.tryMapUncompressedAsset(context, encAsset, encBytes)
+            val decMapped = OnnxAssetLoader.tryMapUncompressedAsset(context, decAsset, decBytes)
+            val encPath = if (encMapped == null) OnnxAssetLoader.prepareAssetFile(context, encAsset, encHash, encBytes) else null
+            val decPath = if (decMapped == null) OnnxAssetLoader.prepareAssetFile(context, decAsset, decHash, decBytes) else null
             val assetMs = SystemClock.elapsedRealtime() - startedAt
 
             val loadStart = SystemClock.elapsedRealtime()

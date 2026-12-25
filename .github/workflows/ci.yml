@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  assets-integrity:
+    name: Bundled Assets & Manifest Portability
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Verify bundled mobile ONNX assets & manifests
+        run: python scripts/deploy/fetch_mobile_assets.py
+
+  python-tests:
+    name: Python Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install CPU PyTorch & core test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+          pip install numpy scipy PyYAML onnx onnxruntime pytest
+      - name: Run dataset-independent Python test suite
+        run: |
+          python -m pytest \
+            tests/test_aliyun_backend_security.py \
+            tests/test_conformer_head_and_mbr.py \
+            tests/test_ctc_decoder.py \
+            tests/test_fast_onnx_and_ultralight.py \
+            tests/test_field_benchmark_and_assets.py \
+            tests/test_mobile_chinese_t5.py \
+            tests/test_neural_gloss_lm_onnx.py \
+            tests/test_sentence_semantics.py \
+            tests/test_trajectory_soup.py \
+            -q
+
+  cpp-tests:
+    name: C++17 Decoder (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure CMake (decoder & tests)
+        run: |
+          cmake -S cpp -B cpp/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSRT_BUILD_ONNX=OFF \
+            -DSRT_BUILD_TESTS=ON
+      - name: Build C++17 targets
+        run: cmake --build cpp/build --config Release --parallel
+      - name: Run CTest
+        run: ctest --test-dir cpp/build -C Release --output-on-failure
+
+  android-tests:
+    name: Android Unit Tests & AndroidTest Compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+      - name: Run Android JVM unit tests & compile AndroidTest sources
+        working-directory: android
+        run: |
+          gradle testHolisticCanaryDebugUnitTest compileHolisticCanaryDebugAndroidTestKotlin --console=plain

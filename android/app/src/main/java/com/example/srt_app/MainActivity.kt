@@ -82,6 +82,8 @@ import com.example.srt_app.ml.GestureEndpointDetector
 import com.example.srt_app.ml.HolisticFrame
 import com.example.srt_app.ml.HolisticLandmarkerHelper
 import com.example.srt_app.ml.HolisticSequenceBuffer
+import com.example.srt_app.ml.LiveFramingAdvisor
+import com.example.srt_app.ml.LiveFramingHint
 import com.example.srt_app.ml.LiveSkeletonCanonicalizer
 import com.example.srt_app.ml.SentenceGenerationMode
 import com.example.srt_app.ml.SentenceStatus
@@ -153,6 +155,9 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
     private val activeTtsUtterances = AtomicInteger(0)
     private var focusTapIndicator by mutableStateOf<FocusTapIndicator?>(null)
     private var nextFocusTapId = 0L
+    private var liveFramingHint by mutableStateOf(LiveFramingHint.GOOD)
+    private var lastReportedFramingHint = LiveFramingHint.GOOD
+    private val liveFramingAdvisor = LiveFramingAdvisor()
 
     // Camera States
     private var lensFacing by mutableIntStateOf(CameraSelector.LENS_FACING_BACK)
@@ -174,7 +179,10 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
     private enum class RecognitionState { IDLE, DETECTING, STABLE, LOCKED }
     private var currentState = RecognitionState.IDLE
 
-    private val sequenceBuffer = HolisticSequenceBuffer(smoothingFactor = 1.0f)
+    private val sequenceBuffer = HolisticSequenceBuffer(
+        maximumFrames = SOFT_CAP_FRAMES,
+        smoothingFactor = 1.0f,
+    )
 
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -465,6 +473,7 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                                     canFinishSentence = canFinishSentence,
                                     isDecoding = isDecoding,
                                     onFinishSentence = { finishCurrentSentence() },
+                                    onRetrySentences = { sentenceViewModel.controller.retryFailed() },
                                     onClearConversation = { clearConversation() },
                                     onConfigureSentences = { navigateTo("sentence_settings") },
                                     sentenceMode = sentenceMode,
@@ -472,6 +481,7 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                                     isMuted = settings.ttsMuted,
                                     isSpeaking = isTtsSpeaking,
                                     focusTapIndicator = focusTapIndicator,
+                                    framingHint = liveFramingHint,
                                     onToggleMute = {
                                         val nextMuted = !settings.ttsMuted
                                         scope.launch { settingsManager.updateTtsMuted(nextMuted) }
@@ -695,6 +705,19 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
             inputHeight = resultBundle.inputHeight,
             rotationDegrees = resultBundle.rotationDegrees,
         )
+        val normRot = ((resultBundle.rotationDegrees % 360) + 360) % 360
+        val uprightW = if (normRot == 90 || normRot == 270) resultBundle.inputHeight else resultBundle.inputWidth
+        val uprightH = if (normRot == 90 || normRot == 270) resultBundle.inputWidth else resultBundle.inputHeight
+        val uprightAspect = if (uprightW > 0 && uprightH > 0) uprightW.toFloat() / uprightH.toFloat() else 1.0f
+        val nextFramingHint = liveFramingAdvisor.update(
+            uprightJoints = uprightJoints,
+            hasHands = hasHands,
+            uprightAspectRatio = uprightAspect,
+        )
+        if (nextFramingHint != lastReportedFramingHint) {
+            lastReportedFramingHint = nextFramingHint
+            runOnUiThread { liveFramingHint = nextFramingHint }
+        }
         if (hasHands) {
             handMovingVelocity = computeHandSpeedPerSecond(
                 currentJoints = uprightJoints,
@@ -750,13 +773,20 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
                     timestampMs = resultBundle.timestampMs,
                 )
 
-                // Soft-cap ultra-long continuous signing so inference latency never grows unbounded.
-                if (sequenceBuffer.hasReachedCap(SOFT_CAP_FRAMES)) {
+                // Soft-cap ultra-long continuous signing: prefer splitting at a low-velocity valley
+                // once entering [SOFT_CAP_WINDOW_START_FRAMES, SOFT_CAP_FRAMES] and retain a small
+                // overlap window so a sign in progress is not sliced mid-motion.
+                val reachedHardCap = sequenceBuffer.hasReachedCap(SOFT_CAP_FRAMES)
+                val reachedValleySplit = sequenceBuffer.size >= SOFT_CAP_WINDOW_START_FRAMES &&
+                    handMovingVelocity < SOFT_CAP_VALLEY_SPEED_THRESHOLD
+                if (reachedHardCap || reachedValleySplit) {
                     val stableAt = gestureEndpointDetector.stableStartMs
                     speculativeFrozen = false
-                    finishSequenceOnWorker(stableAt)
+                    finishSequenceOnWorker(
+                        stableSinceMs = stableAt,
+                        overlapFrames = SOFT_CAP_OVERLAP_FRAMES,
+                    )
                     currentUtteranceId += 1L
-                    temporalFrameResampler.reset()
                     gestureEndpointDetector.reset()
                     return
                 }
@@ -865,14 +895,28 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
         }
     }
 
-    private fun finishSequenceOnWorker(stableSinceMs: Long? = null) {
+    private fun finishSequenceOnWorker(
+        stableSinceMs: Long? = null,
+        overlapFrames: Int = 0,
+    ) {
         val utteranceId = currentUtteranceId
-        val completedInput = sequenceBuffer.finish(includeScheduledSnapshot = true)
-            ?.let(LiveSkeletonCanonicalizer::canonicalizeSequenceChannelFirst)
-        lastReportedBufferedFrames = 0
+        val completedInput = (
+            if (overlapFrames > 0) {
+                sequenceBuffer.finishWithOverlap(
+                    overlapFrames = overlapFrames,
+                    includeScheduledSnapshot = true,
+                )
+            } else {
+                sequenceBuffer.finish(includeScheduledSnapshot = true)
+            }
+        )?.let(LiveSkeletonCanonicalizer::canonicalizeSequenceChannelFirst)
+        val remainingBuffered = sequenceBuffer.size.coerceAtMost(32)
+        lastReportedBufferedFrames = remainingBuffered
+        val readyToFinish = remainingBuffered >= 32
+        val nextRatio = remainingBuffered / 32f
         runOnUiThread {
-            canFinishSentence = false
-            bufferedFrameRatioState.floatValue = 0f
+            canFinishSentence = readyToFinish
+            bufferedFrameRatioState.floatValue = nextRatio
             sentenceViewModel.commitFinal(
                 utteranceId = utteranceId,
                 fallbackInput = completedInput,
@@ -998,6 +1042,13 @@ class MainActivity : AppCompatActivity(), HolisticLandmarkerHelper.Listener {
         activeImageCapture = null
         lastOverlayHadHands = false
         skeletonOverlayState.value = SkeletonOverlayFrame()
+        liveFramingHint = LiveFramingHint.GOOD
+        if (::landmarkerTaskThread.isInitialized) {
+            landmarkerTaskThread.execute {
+                liveFramingAdvisor.reset()
+                lastReportedFramingHint = LiveFramingHint.GOOD
+            }
+        }
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
         cameraProviderFuture.addListener({
             runCatching { cameraProviderFuture.get().unbindAll() }
@@ -1213,6 +1264,9 @@ private const val SPECULATIVE_PREFETCH_MS = 80L
 private const val HANDS_DROPPED_ENDPOINT_MS = 180L
 private const val UNIFIED_ENDPOINT_MS = 280L
 private const val LIVE_PREVIEW_WINDOW_FRAMES = 72
+private const val SOFT_CAP_WINDOW_START_FRAMES = 164
 private const val SOFT_CAP_FRAMES = 180
+private const val SOFT_CAP_OVERLAP_FRAMES = 10
+private const val SOFT_CAP_VALLEY_SPEED_THRESHOLD = 0.45f
 // Holistic77 left hand (9..29) + right hand (30..50) wrists and 5 fingertips each.
 private val MOTION_LANDMARK_INDICES = intArrayOf(9, 13, 17, 21, 25, 29, 30, 34, 38, 42, 46, 50)

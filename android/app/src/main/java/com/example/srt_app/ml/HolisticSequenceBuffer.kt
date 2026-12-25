@@ -91,6 +91,47 @@ internal class HolisticSequenceBuffer(
         return output
     }
 
+    /**
+     * Finalizes the current utterance snapshot while keeping the trailing [overlapFrames]
+     * as the head of the next utterance so soft-cap splits do not slice a sign mid-motion.
+     */
+    @Synchronized
+    fun finishWithOverlap(
+        overlapFrames: Int,
+        includeScheduledSnapshot: Boolean = false,
+    ): FloatArray? {
+        require(overlapFrames >= 0) { "overlapFrames must be non-negative" }
+        val output = if (
+            frames.size >= minimumFrames && (includeScheduledSnapshot || receivedFrames != lastScheduledFrame)
+        ) {
+            snapshotChannelFirst()
+        } else {
+            null
+        }
+        val keepCount = minOf(overlapFrames, frames.size)
+        if (keepCount == 0) {
+            clear()
+            return output
+        }
+        val retained = ArrayList<FloatArray>(keepCount)
+        val skip = frames.size - keepCount
+        var index = 0
+        for (frame in frames) {
+            if (index >= skip) {
+                retained.add(frame.copyOf())
+            }
+            index += 1
+        }
+        frames.clear()
+        for (frame in retained) {
+            frames.addLast(frame)
+        }
+        previousFrame = retained.lastOrNull()
+        receivedFrames = retained.size
+        lastScheduledFrame = -1
+        return output
+    }
+
     @Synchronized
     fun clear() {
         frames.clear()

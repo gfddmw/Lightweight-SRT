@@ -542,6 +542,11 @@ def export_fast_acoustic_int8(
     if decoder_cfg:
         decoder_manifest.update(decoder_cfg)
 
+    try:
+        portable_ckpt = ckpt.relative_to(PROJECT_ROOT).as_posix()
+    except ValueError:
+        portable_ckpt = ckpt.name
+
     manifest = {
         "schema_version": 4,
         "runtime": "onnxruntime_mobile",
@@ -559,7 +564,7 @@ def export_fast_acoustic_int8(
         "model_bytes": int8_bytes,
         "model_mib": round(int8_mib, 4),
         "fp32_bytes": fp32_prep.stat().st_size,
-        "source_checkpoint": str(ckpt),
+        "source_checkpoint": portable_ckpt,
         "source_checkpoint_sha256": ckpt_sha,
         "pytorch_fast_wrapper_max_abs_diff": pt_diff,
         "auxiliary_nodes_found": aux_nodes,

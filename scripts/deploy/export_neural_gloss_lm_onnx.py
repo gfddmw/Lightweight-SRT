@@ -547,13 +547,18 @@ def export_gloss_lm_to_onnx(
         timed_runs=benchmark_runs,
     )
 
+    try:
+        portable_ckpt = Path(ckpt_path).resolve().relative_to(PROJECT_ROOT).as_posix()
+    except ValueError:
+        portable_ckpt = Path(ckpt_path).name
+
     manifest = {
         "schema_version": 1,
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "runtime": "onnxruntime_mobile",
         "model_kind": "neural_gloss_lm_causal_transformer",
         "opset_version": 17,
-        "source_checkpoint": str(ckpt_path),
+        "source_checkpoint": portable_ckpt,
         "source_checkpoint_sha256": sha256_file(ckpt_path),
         "config": dict(ckpt_payload["config"]),
         "bos_id": lm.bos_id,

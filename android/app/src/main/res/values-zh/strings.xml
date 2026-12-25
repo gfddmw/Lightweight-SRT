@@ -37,6 +37,7 @@
     <string name="sentence_failed_number">第 %1$d 句 · %2$s</string>
     <string name="sentence_finish">完成这句</string>
     <string name="sentence_retry">重试失败句子</string>
+    <string name="sentence_retry_action">重试</string>
     <string name="sentence_auth_error">密钥验证失败，请在设置中检查密钥和地域。</string>
     <string name="sentence_rate_limited">服务请求过于频繁，请稍后重试。</string>
     <string name="sentence_timeout">生成超时，请重新表达这句。</string>
@@ -74,6 +75,11 @@
     <string name="recognition_no_match">未识别到有效序列</string>
     <string name="camera_hint">实时相机识别</string>
     <string name="hand_guide">请将双手保持在框内</string>
+    <string name="framing_hint_show_shoulders">请露出双肩以提升识别精度</string>
+    <string name="framing_hint_too_close">距离偏近，请稍后退露出双肩</string>
+    <string name="framing_hint_too_far">距离偏远，请稍靠近摄像头</string>
+    <string name="framing_hint_center_torso">请将上半身移至取景框中央</string>
+    <string name="framing_hint_hands_near_edge">手部接近画面边缘，请移回框内</string>
     <string name="recognized_sign">识别结果</string>
     <string name="result_placeholder">翻译结果将在这里显示</string>
     <string name="no_translation_result">未识别到有效的连续手语，请移动双手后重试</string>

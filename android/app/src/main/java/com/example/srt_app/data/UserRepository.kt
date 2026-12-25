@@ -2,6 +2,7 @@ package com.example.srt_app.data
 
 import android.content.Context
 import android.util.Log
+import com.example.srt_app.BuildConfig
 import com.example.srt_app.utils.AliCloudClient
 import com.example.srt_app.utils.SettingsManager
 import com.example.srt_app.utils.TokenManager
@@ -101,7 +102,11 @@ class UserRepository(
         }
     }
 
+    val isCloudAccountEnabled: Boolean
+        get() = BuildConfig.SRT_CLOUD_ACCOUNT_ENABLED && BuildConfig.SRT_CLOUD_API_BASE_URL.isNotBlank()
+
     suspend fun performStartupSync() {
+        if (!isCloudAccountEnabled) return
         val token = tokenManager.getAccessToken()
         if (token.isNotEmpty()) {
             aliClient.updateToken(token)

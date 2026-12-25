@@ -1,6 +1,7 @@
 package com.example.srt_app.utils
 
 import android.util.Log
+import com.example.srt_app.BuildConfig
 import com.google.gson.Gson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -12,10 +13,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
 /**
- * 阿里云专用网络客户端（安全日志与资源释放版）
+ * 阿里云专用网络客户端（安全日志、无硬编码网关与资源释放版）。
+ * 默认从 BuildConfig 注入云端网关；纯离线构建中网关为空时自动短路，不产生外网请求。
  */
 class AliCloudClient(
-    private var baseUrl: String = "https://526bf211ee5c45b6b67162a3782c157b-cn-hangzhou.alicloudapi.com",
+    private var baseUrl: String = BuildConfig.SRT_CLOUD_API_BASE_URL,
     @Volatile private var accessToken: String = ""
 ) {
     private val gson = Gson()
@@ -38,7 +40,15 @@ class AliCloudClient(
         body: Any? = null,
         responseType: Class<T>
     ): T? = withContext(Dispatchers.IO) {
-        val url = if (path.startsWith("http")) path else "$baseUrl$path"
+        val trimmedBase = baseUrl.trim().trimEnd('/')
+        val url = when {
+            path.startsWith("https://") -> path
+            trimmedBase.startsWith("https://") -> "$trimmedBase$path"
+            else -> {
+                Log.i(TAG, "Cloud API baseUrl not configured; skipping network request")
+                return@withContext null
+            }
+        }
         val normalizedMethod = method.uppercase()
 
         val requestBuilder = Request.Builder()

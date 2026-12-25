@@ -9,6 +9,7 @@ import com.alibaba.sdk.android.oss.ClientConfiguration
 import com.alibaba.sdk.android.oss.OSSClient
 import com.alibaba.sdk.android.oss.common.auth.OSSStsTokenCredentialProvider
 import com.alibaba.sdk.android.oss.model.PutObjectRequest
+import com.example.srt_app.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,12 +23,19 @@ import java.util.UUID
 class OSSManager(
     context: Context,
     private val stsTokenProvider: suspend () -> Result<Map<String, String>>,
+    private val bucketName: String = BuildConfig.SRT_OSS_BUCKET,
+    private val endpoint: String = BuildConfig.SRT_OSS_ENDPOINT,
 ) {
     private val appContext = context.applicationContext
-    private val bucketName = "srt-app"
-    private val endpoint = "oss-cn-beijing.aliyuncs.com"
 
     suspend fun uploadImage(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        val cleanBucket = bucketName.trim()
+        val cleanEndpoint = endpoint.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
+        if (cleanBucket.isEmpty() || cleanEndpoint.isEmpty()) {
+            return@withContext Result.failure(
+                IllegalStateException("当前离线构建未配置云端 OSS 上传服务"),
+            )
+        }
         try {
             val stsResult = stsTokenProvider()
             val creds = stsResult.getOrElse { error ->
@@ -52,11 +60,11 @@ class OSSManager(
                 socketTimeout = 15 * 1000
                 maxErrorRetry = 2
             }
-            val oss = OSSClient(appContext, "https://$endpoint", credentialProvider, conf)
-            val put = PutObjectRequest(bucketName, fileName, compressedBytes)
+            val oss = OSSClient(appContext, "https://$cleanEndpoint", credentialProvider, conf)
+            val put = PutObjectRequest(cleanBucket, fileName, compressedBytes)
             oss.putObject(put)
 
-            val url = "https://$bucketName.$endpoint/$fileName"
+            val url = "https://$cleanBucket.$cleanEndpoint/$fileName"
             Log.i(TAG, "Avatar uploaded successfully: bytes=${compressedBytes.size}")
             Result.success(url)
         } catch (e: CancellationException) {

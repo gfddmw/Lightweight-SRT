@@ -2,6 +2,7 @@
 *.pth
 *.ckpt
 *.pptx
+*.docx
 *.npy
 *.bak
 *.apk

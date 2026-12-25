@@ -4,7 +4,7 @@
   "runtime": "onnxruntime_mobile",
   "model_kind": "neural_gloss_lm_causal_transformer",
   "opset_version": 17,
-  "source_checkpoint": "E:\\A-NJU\\Lightweight-SRT\\work_dir\\CSL\\stage_d1_neural_gloss_lm_20261127_lowram\\best_neural_gloss_lm.pt",
+  "source_checkpoint": "work_dir/CSL/stage_d1_neural_gloss_lm_20261127_lowram/best_neural_gloss_lm.pt",
   "source_checkpoint_sha256": "b7b870301cec157abf3a9c22e29735b59367975ca39651d077800fb29854938a",
   "config": {
     "vocab_size": 2005,

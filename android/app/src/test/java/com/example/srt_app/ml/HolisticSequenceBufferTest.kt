@@ -165,6 +165,48 @@ class HolisticSequenceBufferTest {
         assertEquals(true, buffer.hasReachedCap(6))
     }
 
+    @Test
+    fun `finishWithOverlap retains trailing frames for seamless soft-cap continuation`() {
+        val buffer = HolisticSequenceBuffer(
+            pointCount = 1,
+            minimumFrames = 2,
+            targetFrames = 3,
+            maximumFrames = 6,
+            inferenceStride = 2,
+            smoothingFactor = 1.0f,
+        )
+        for (i in 1..6) {
+            buffer.add(floatArrayOf(i.toFloat(), i + 10f, i + 20f))
+        }
+
+        val completed = buffer.finishWithOverlap(overlapFrames = 2, includeScheduledSnapshot = true)!!
+        assertEquals(3 * 6, completed.size)
+        assertEquals(1f, completed[0], 0.0001f)
+        assertEquals(6f, completed[5], 0.0001f)
+
+        // Tail frames [5, 6] are preserved as the head of the next utterance
+        assertEquals(2, buffer.size)
+        assertArrayEquals(
+            floatArrayOf(5f, 6f, 15f, 16f, 25f, 26f),
+            buffer.snapshotChannelFirst(),
+            0.0001f,
+        )
+
+        // Adding one more frame hits targetFrames=3 milestone on the continued utterance
+        assertEquals(true, buffer.add(floatArrayOf(7f, 17f, 27f)))
+        assertEquals(3, buffer.size)
+    }
+
+    @Test
+    fun `finishWithOverlap with zero overlap behaves identically to finish`() {
+        val buffer = testBuffer()
+        buffer.add(frame(1f))
+        buffer.add(frame(2f))
+        val completed = buffer.finishWithOverlap(overlapFrames = 0, includeScheduledSnapshot = true)
+        assertEquals(2 * 3 * 2, completed!!.size)
+        assertEquals(0, buffer.size)
+    }
+
     private fun testBuffer() = HolisticSequenceBuffer(
         pointCount = 2,
         minimumFrames = 2,
