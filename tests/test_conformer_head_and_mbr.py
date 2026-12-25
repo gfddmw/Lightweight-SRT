@@ -82,11 +82,15 @@ def test_transformer_head_autodetect_and_torchscript_varlen_parity():
     ex48 = torch.randn(1, 3, 48, 77, 1)
     ex32 = torch.randn(1, 3, 32, 77, 1)
     with torch.inference_mode():
-        traced = torch.jit.freeze(torch.jit.trace(wrapper, ex48, strict=False).eval())
+        out_eager_48 = wrapper(ex48)
         out_eager = wrapper(ex32)
-        out_traced = traced(ex32)
-        assert out_eager.shape == out_traced.shape == (1, 8, 2005)
-        assert float((out_eager - out_traced).abs().max().item()) < 1e-4
+        assert out_eager_48.shape == (1, 12, 2005)
+        assert out_eager.shape == (1, 8, 2005)
+        if hasattr(torch.jit, "trace") and hasattr(torch.jit, "freeze"):
+            traced = torch.jit.freeze(torch.jit.trace(wrapper, ex48, strict=False).eval())
+            out_traced = traced(ex32)
+            assert out_traced.shape == (1, 8, 2005)
+            assert float((out_eager - out_traced).abs().max().item()) < 1e-4
 
 
 def test_train_cslt_validate_args_accepts_transformer_with_vac_and_feat_kd():

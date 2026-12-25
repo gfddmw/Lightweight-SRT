@@ -42,9 +42,10 @@ class MobileChineseT5Test(unittest.TestCase):
             expected = self.reference.generate(input_ids=source, attention_mask=source.ne(0), max_new_tokens=12,
                                                suppress_tokens=[0,100,101,103], do_sample=False)[:,1:]
             actual = self.mobile(source)
-            scripted = torch.jit.script(self.mobile)
             self.assertTrue(torch.equal(expected, actual))
-            self.assertTrue(torch.equal(actual, scripted(source)))
+            if hasattr(torch.jit, "script"):
+                scripted = torch.jit.script(self.mobile)
+                self.assertTrue(torch.equal(actual, scripted(source)))
             self.assertLessEqual(actual.size(1), 12)
 
     def test_cached_beam_search_scripts_and_trims_finished_sequence(self):
@@ -52,8 +53,9 @@ class MobileChineseT5Test(unittest.TestCase):
         self.mobile.beam_width = 4
         with torch.inference_mode():
             actual = self.mobile(source)
-            scripted = torch.jit.script(self.mobile)
-            self.assertTrue(torch.equal(actual, scripted(source)))
+            if hasattr(torch.jit, "script"):
+                scripted = torch.jit.script(self.mobile)
+                self.assertTrue(torch.equal(actual, scripted(source)))
             self.assertEqual(actual.size(0), 1)
             self.assertLessEqual(actual.size(1), 12)
             if 102 in actual[0].tolist():
