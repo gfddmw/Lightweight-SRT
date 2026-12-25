@@ -63,6 +63,32 @@ def test_asset_verification_catches_corruption(tmp_path: Path):
     assert run_check(tmp_path, download=False) == 1
 
 
+def test_vocab_json_verification_tolerates_lf_crlf_line_endings(tmp_path: Path):
+    crlf_vocab = b'{\r\n  "tokens": ["[PAD]", "[UNK]"]\r\n}\r\n'
+    lf_vocab = crlf_vocab.replace(b"\r\n", b"\n")
+    expected_crlf_sha = hashlib.sha256(crlf_vocab).hexdigest()
+    enc_blob = b"enc"
+    dec_blob = b"dec"
+    (tmp_path / "gloss_sentence_encoder_int8.onnx").write_bytes(enc_blob)
+    (tmp_path / "gloss_sentence_decoder_int8.onnx").write_bytes(dec_blob)
+    (tmp_path / "gloss_sentence_vocab.json").write_bytes(lf_vocab)
+    (tmp_path / "gloss_sentence_onnx_manifest.json").write_text(
+        json.dumps(
+            {
+                "encoder_asset": "gloss_sentence_encoder_int8.onnx",
+                "encoder_bytes": len(enc_blob),
+                "encoder_sha256": hashlib.sha256(enc_blob).hexdigest(),
+                "decoder_asset": "gloss_sentence_decoder_int8.onnx",
+                "decoder_bytes": len(dec_blob),
+                "decoder_sha256": hashlib.sha256(dec_blob).hexdigest(),
+                "vocabulary_sha256": expected_crlf_sha,
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert run_check(tmp_path, download=False) == 0
+
+
 def test_field_benchmark_slices_lifecycle_and_gates(tmp_path: Path):
     manifest_file = tmp_path / "manifest.json"
     manifest_file.write_text(

@@ -21,7 +21,8 @@ android/script
 /中期答辩
 scripts/presentation
 /visualizations
-/data
+/data/*
+!/data/contracts/
 xmzl
 
 # 忽略本地实验产出、预训练缓存、交付包与第三方克隆仓库

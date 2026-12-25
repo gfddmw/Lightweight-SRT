@@ -39,6 +39,19 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _sha256_text_line_endings_compatible(path: Path, expected_sha256: str) -> bool:
+    """Allow LF/CRLF line-ending normalization for JSON text assets checked out across OSes."""
+    raw = path.read_bytes()
+    expected = expected_sha256.lower()
+    if hashlib.sha256(raw).hexdigest() == expected:
+        return True
+    lf = raw.replace(b"\r\n", b"\n")
+    if hashlib.sha256(lf).hexdigest() == expected:
+        return True
+    crlf = lf.replace(b"\n", b"\r\n")
+    return hashlib.sha256(crlf).hexdigest() == expected
+
+
 def load_asset_specs(assets_dir: Path = DEFAULT_ASSETS_DIR) -> list[AssetSpec]:
     """Read expected ONNX & vocab filenames, byte lengths, and SHA-256 digests from manifests."""
     specs: list[AssetSpec] = []
@@ -110,9 +123,14 @@ def verify_asset(assets_dir: Path, spec: AssetSpec) -> tuple[bool, str]:
     if spec.expected_bytes is not None and actual_bytes != spec.expected_bytes:
         return False, f"size_mismatch(expected={spec.expected_bytes}, actual={actual_bytes})"
     if spec.expected_sha256 is not None:
-        actual_sha = sha256_file(target)
-        if actual_sha.lower() != spec.expected_sha256.lower():
-            return False, f"sha256_mismatch(expected={spec.expected_sha256[:12]}..., actual={actual_sha[:12]}...)"
+        if target.suffix.lower() == ".json":
+            if not _sha256_text_line_endings_compatible(target, spec.expected_sha256):
+                actual_sha = sha256_file(target)
+                return False, f"sha256_mismatch(expected={spec.expected_sha256[:12]}..., actual={actual_sha[:12]}...)"
+        else:
+            actual_sha = sha256_file(target)
+            if actual_sha.lower() != spec.expected_sha256.lower():
+                return False, f"sha256_mismatch(expected={spec.expected_sha256[:12]}..., actual={actual_sha[:12]}...)"
     return True, f"ok({actual_bytes} bytes)"
 
 
